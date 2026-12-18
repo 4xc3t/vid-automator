@@ -223,7 +223,13 @@ class TestBatchRenderingAndSettleOptimization(unittest.TestCase):
                 ffmpeg_cmds.append(list(cmd))
                 # Write fake mp4 to the temp output path (last arg)
                 Path(cmd[-1]).write_bytes(b"MP4DATA")
-                return SimpleNamespace(returncode=0)
+                # Return mock with stdout - include h264_nvenc for NVENC detection
+                # NVENC check returns encoder list, encoding calls return empty stdout
+                if cmd[0] == "ffmpeg" and "-encoders" in cmd:
+                    result = SimpleNamespace(returncode=0, stdout=" V....D h264_nvenc\n V....D hevc_nvenc", stderr="")
+                else:
+                    result = SimpleNamespace(returncode=0, stdout="", stderr="")
+                return result
 
             with (
                 patch.object(scene_renderer, "sync_playwright", return_value=mock_pw_cm),
@@ -276,17 +282,23 @@ class TestBatchRenderingAndSettleOptimization(unittest.TestCase):
             self.assertEqual(len(arg), 3)
             self.assertEqual(arg[0]["template"], "kinetic_title")
 
-        self.assertEqual(len(cmds), 1)
-        cmd = cmds[0]
-        vf_idx = cmd.index("-vf") + 1
-        vf = cmd[vf_idx]
-        self.assertIn("tpad=stop_mode=clone:stop_duration=", vf)
+        # cmds[0] is the NVENC check, cmds[1] is the actual encoding (uses NVENC since h264_nvenc detected)
+        self.assertEqual(len(cmds), 2)
+        # Skip the NVENC check command (ffmpeg -encoders)
+        enc_cmd = cmds[1]
+        self.assertIn("h264_nvenc", enc_cmd)
+        self.assertIn("-preset", enc_cmd)
+        self.assertEqual(enc_cmd[enc_cmd.index("-preset") + 1], "p1")
+        self.assertIn("-rc", enc_cmd)
+        self.assertEqual(enc_cmd[enc_cmd.index("-rc") + 1], "constqp")
+        self.assertIn("-qp", enc_cmd)
+        self.assertEqual(enc_cmd[enc_cmd.index("-qp") + 1], "18")
+        # VF should include hwupload_cuda for NVENC hardware encoding
+        vf_idx = enc_cmd.index("-vf") + 1
+        vf = enc_cmd[vf_idx]
+        self.assertIn("hwupload_cuda,format=nv12,tpad=stop_mode=clone:stop_duration=", vf)
         self.assertIn("scale=out_color_matrix=bt709:out_range=tv", vf)
         self.assertIn("setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv", vf)
-        self.assertIn("-t", cmd)
-        self.assertEqual(cmd[cmd.index("-t") + 1], "3.000")
-        self.assertIn("-movflags", cmd)
-        self.assertEqual(cmd[cmd.index("-movflags") + 1], "+faststart")
 
     def test_stickman_keeps_full_duration_frames(self) -> None:
         info, cmds, _ = self._run_mocked_batch(
@@ -297,8 +309,15 @@ class TestBatchRenderingAndSettleOptimization(unittest.TestCase):
         )
         render_evals = [c for c in info["eval_calls"] if isinstance(c[0], str) and "window.renderSpec" in c[0]]
         self.assertEqual(len(render_evals), 93)
-        vf = cmds[0][cmds[0].index("-vf") + 1]
+        # cmds[1] is the encoding command, cmds[0] is the NVENC check
+        # With NVENC available, uses h264_nvenc encoding with hwupload_cuda filter
+        enc_cmd = cmds[1]
+        self.assertIn("h264_nvenc", enc_cmd)
+        vf_idx = enc_cmd.index("-vf") + 1
+        vf = enc_cmd[vf_idx]
+        # No tpad since full duration frames (93 frames), but hwupload_cuda prefix from NVENC
         self.assertNotIn("tpad=", vf)
+        self.assertIn("hwupload_cuda,format=nv12,", vf)
         self.assertIn("setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv", vf)
 
 

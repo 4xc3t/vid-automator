@@ -133,7 +133,7 @@ class ChannelCreatePayload(BaseModel):
     humor_notes: str = cm.DEFAULT_HUMOR_NOTES
     voice_provider: str = "kokoro"
     voice_id: str = "af_heart"
-    speed: float = 1.15
+    speed: float = 1.0
     avg_views: int = 0
     ctr_pct: float = 0.0
     avd_pct: float = 0.0
@@ -148,7 +148,7 @@ class ChannelCreatePayload(BaseModel):
 class VoicePreviewPayload(BaseModel):
     provider: str = "kokoro"
     voice_id: str = "af_heart"
-    speed: float = 1.15
+    speed: float = 1.0
     text: str = (
         "Most AI videos fail in the first three seconds, because nothing moves on screen. "
         "Here is how a fast visual beat keeps viewers locked in."
@@ -191,6 +191,16 @@ def api_options() -> dict[str, Any]:
                     prefix = p.name.split("__")[0]
                     previews.setdefault(prefix, []).append(f"/api/style-preview/{folder_name}/{p.name}")
     opts["style_previews"] = previews
+
+    # Build stickman preview URLs
+    stickman_preview_dir = UI_DIR / "assets" / "stickman_previews"
+    stickman_previews: list[str] = []
+    if stickman_preview_dir.is_dir():
+        for p in sorted(stickman_preview_dir.iterdir()):
+            if p.is_file() and p.suffix.lower() in {".svg", ".png", ".jpg", ".jpeg"} and not p.name.startswith("._"):
+                stickman_previews.append(f"/api/stickman-preview/{p.name}")
+    opts["stickman_previews"] = stickman_previews
+
     try:
         opts["omniroute"] = oc.health_check()
     except Exception as exc:
@@ -205,6 +215,15 @@ def api_style_preview(folder: str, filename: str) -> FileResponse:
     p = _safe_under(STYLES_DIR / folder, STYLES_DIR / folder / filename)
     if not p.is_file():
         raise HTTPException(status_code=404, detail="Style preview not found")
+    return FileResponse(p)
+
+
+@app.get("/api/stickman-preview/{filename}")
+def api_stickman_preview(filename: str) -> FileResponse:
+    preview_dir = UI_DIR / "assets" / "stickman_previews"
+    p = _safe_under(preview_dir, preview_dir / filename)
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="Stickman preview not found")
     return FileResponse(p)
 
 

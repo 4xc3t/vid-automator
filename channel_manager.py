@@ -283,7 +283,7 @@ def _default_channel_payload(
     humor_notes: str = DEFAULT_HUMOR_NOTES,
     voice_provider: str = "kokoro",
     voice_id: str = "af_heart",
-    speed: float = 1.15,
+    speed: float = 1.0,
     avg_views: int = 0,
     ctr_pct: float = 0.0,
     avd_pct: float = 0.0,
@@ -409,7 +409,7 @@ def sync_channels_md() -> Path:
                     f"- **Mode & Ratio:** `{mode}` | `{ratio}`",
                     f"- **Visual Style:** `{vs.get('design_recipe', 'd01_braun_swiss_orange')}` + Stickman `{vs.get('stickman_style', 'B6')}` (max beat `{vs.get('max_beat_sec_shorts', 3.0)}s` Shorts / `{vs.get('max_beat_sec_long', 4.0)}s` Long, `{vs.get('animation_speed_mult', 1.5)}x` motion)",
                     f"- **Tone & Humor:** `{tn.get('humor_style', 'genz_wit')}` — {tn.get('humor_notes', DEFAULT_HUMOR_NOTES)}",
-                    f"- **Voice:** `{vo.get('provider', 'kokoro')}` (`{vo.get('voice_id', 'af_heart')}`, speed `{vo.get('speed', 1.15)}x`, `,` `{vo.get('comma_ms', 120)}ms`, `.` `{vo.get('period_ms', 185)}ms`, tail `{vo.get('tail_ms', 30)}ms`)",
+                    f"- **Voice:** `{vo.get('provider', 'kokoro')}` (`{vo.get('voice_id', 'af_heart')}`, speed `{vo.get('speed', 1.0)}x`, `,` `{vo.get('comma_ms', 120)}ms`, `.` `{vo.get('period_ms', 185)}ms`, tail `{vo.get('tail_ms', 30)}ms`)",
                     f"- **Baseline:** {bl.get('avg_views', 0)} views | {bl.get('ctr_pct', 0.0)}% CTR | {bl.get('avd_pct', 0.0)}% AVD | {bl.get('primary_traffic', 'Browse / Shorts Feed')}",
                     f"- **Limits:** max `{lm.get('max_daily_runs', 5)}` runs/day | `{lm.get('max_concurrent_workers', 4)}` parallel workers | `${float(lm.get('budget_usd_cap', 2.0)):.2f}` cap/run",
                     f"- **Guardrails:** banned={gr.get('banned_topics') or 'none'} | {gr.get('notes') or 'standard anti-bloat & YouTube policy gates'}",
@@ -692,7 +692,7 @@ def import_channel_preset(
         humor_notes=str(tn.get("humor_notes") or DEFAULT_HUMOR_NOTES),
         voice_provider=str(vo.get("provider") or "kokoro"),
         voice_id=str(vo.get("voice_id") or "af_heart"),
-        speed=float(vo.get("speed", 1.15)),
+        speed=float(vo.get("speed", 1.0)),
         primary_traffic=str(bl.get("primary_traffic") or "Browse / Shorts Feed"),
         banned_topics=list(gr.get("banned_topics") or []),
         notes=str(gr.get("notes") or ""),
@@ -747,7 +747,7 @@ def main() -> int:
     pc.add_argument("--humor-notes", default=DEFAULT_HUMOR_NOTES)
     pc.add_argument("--voice-provider", default="kokoro")
     pc.add_argument("--voice-id", default="af_heart")
-    pc.add_argument("--speed", type=float, default=1.15)
+    pc.add_argument("--speed", type=float, default=1.0)
     pc.add_argument("--avg-views", type=int, default=0)
     pc.add_argument("--ctr", type=float, default=0.0)
     pc.add_argument("--avd", type=float, default=0.0)

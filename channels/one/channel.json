@@ -15,8 +15,8 @@
   },
   "voice": {
     "provider": "kokoro",
-    "voice_id": "af_heart",
-    "speed": 1.18,
+    "voice_id": "af_nicole",
+    "speed": 1.0,
     "comma_ms": 120,
     "period_ms": 185,
     "max_gap_ms": 85,
@@ -38,13 +38,15 @@
   },
   "limits": {
     "max_daily_runs": 5,
-    "max_concurrent_workers": 4,
+    "max_concurrent_workers": 16,
     "budget_usd_cap": 2.0
   },
   "created_at": "2026-12-17T15:35:30.883815+00:00",
-  "updated_at": "2026-12-17T17:31:09.517631+00:00",
+  "updated_at": "2026-12-18T10:01:58.489857+00:00",
   "tone": {
     "humor_style": "genz_wit",
     "humor_notes": "Sharp Gen-Z dry irony, self-aware dev/student analogies, fast deadpan punchlines, and relatable exaggerations \u2014 zero forced corporate slang."
-  }
+  },
+  "default_bgm_id": "",
+  "default_bgm_volume_db": -26.0
 }

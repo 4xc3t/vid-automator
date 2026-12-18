@@ -1,0 +1,52 @@
+```mermaid
+---
+title: Graphify Usage Guide for Multi-Channel System
+diagram-type: flow
+---
+
+flowchart TB
+    subgraph HOW_TO [How to Use Graphify]
+        direction TB
+        H1[Load graphify skill]
+        H2[Execute graphify on codebase]
+        H3[Query the knowledge graph]
+        H4[Find relationships & dependencies]
+    end
+
+    subgraph QUERY_EXAMPLES [Query Examples]
+        direction TB
+        Q1["graphify('video generation pipeline')<br/>→ Overview of video creation"]
+        Q2["graphify('workflow_engine.py')<br/>→ Module dependencies"]
+        Q3["graphify('FFmpeg call path')<br/>→ Where videos are encoded"]
+        Q4["graphify('OmniRoute workers')<br/>→ AI worker connections"]
+        Q5["graphify('autorun video')<br/>→ Full click-to-render flow"]
+    end
+
+    subgraph WHAT_YOU_GET [Graphify Output]
+        direction TB
+        W1[God Nodes<br/>Major entities (modules, files, concepts)]
+        W2[Community Detection<br/>Clusters of related code"]
+        W3[Graph Queries<br/>Answer questions about relationships]
+        W4[Path Finding<br/>Trace execution flow]
+        W5[Explain Functionality<br/>What each module does]
+    end
+
+    subgraph KEY_PATHS [Key Execution Paths]
+        direction TB
+        K1[cli → workflow_engine.run_full_pipeline]
+        K2[omniroute_client.run_workers_parallel]
+        K3[video_composer.compose_video_parallel]
+        K4[scene_renderer.render_scenes_parallel]
+        K5[broll_engine.resolve_broll_beats_parallel]
+        K6[ffmpeg → h264_nvenc GPU encode]
+    end
+
+    HOW_TO --> QUERY_EXAMPLES
+    QUERY_EXAMPLES --> WHAT_YOU_GET
+    WHAT_YOU_GET --> KEY_PATHS
+
+    style HOW_TO fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
+    style QUERY_EXAMPLES fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
+    style WHAT_YOU_GET fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px
+    style KEY_PATHS fill:#fff3e0,stroke:#ef6c00,stroke-width:2px
+```

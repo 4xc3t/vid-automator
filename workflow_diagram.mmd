@@ -1,0 +1,53 @@
+```mermaid
+---
+title: Multi-Channel YouTube Video Generation Workflow
+diagram-type: flow
+---
+
+flowchart TD
+    %% Main Pipeline Entry
+    A0[Start: AutoRun Video Creation] --> A1[Load Channel Config]
+    
+    %% Phase 1: Content Strategy & QA
+    A1 --> B1[Phase 1: Parallel Workers]
+    B1 --> B1a[Packaging/SEO Worker<br/>5 titles, thumbnails, story arc]
+    B1 --> B1b[Policy Risk Worker<br/>strike/demonetization audit]
+    B1 --> B1c[Performance Forecast<br/>reach & retention prediction]
+    B1a & B1b & B1c --> B2[Gate 1 Approval]
+    
+    %% Phase 2/3: Script & TTS
+    B2 --> C1[Phase 2A: Script Writer<br/>hook + rhythmic spoken script]
+    C1 --> C2[Phase 2B: Fact Gate<br/>verify claims, preserve humor]
+    C2 --> C3[Phase 2C: Natural TTS<br/>-14 LUFS mastered audio]
+    C3 --> C4[Gate 2 Approval]
+    
+    %% Phase 4: Beat Planning & Media Swarm
+    C4 --> D1[Phase 4: Beat Director]
+    D1 --> D2[Slice Words into Beats<br"/><= 3-4s per beat"]
+    D2 --> D3[Parallel Media Swarm]
+    
+    D3 --> D3a[B-Roll Engine<br/>Download/fill beat queries]
+    D3 --> D3b[Scene Renderer<br/>Cards, Canvas, Stickman, PIP]
+    D3a --> E1
+    D3b --> E1
+    
+    %% Phase 5: Video Composition & Output
+    E1[Gate 3: Beat Validation] --> F1[Phase 5: Parallel Composition]
+    F1 --> F2[Video Composer<br/>FFmpeg concat + BGM/SFX mix]
+    F2 --> F3[ASS Caption Generator<br/>kinetic captions]
+    F3 --> F4[Burn Captions]
+    F4 --> G1[Vision QA Audit<br/>review qa.jpg]
+    G1 --> G2[Generate QA Contact Sheet]
+    G2 --> G3[Extract Shorts<br/>cut_shorts.py]
+    G3 --> H1[Video Complete<br/>out/final.mp4 + out/shorts/]
+
+    %% Style the diagram
+    classDef phaseStyle fill:#e6f3ff,stroke:#0066cc,stroke-width:2px
+    classDef workerStyle fill:#fff2cc,stroke:#cc9900,stroke-width:1px
+    classDef mediaStyle fill:#d5f5e3,stroke:#2e7d32,stroke-width:1px
+    classDef outputStyle fill:#fcd5ce,stroke:#c62828,stroke-width:1px
+    
+    class B1,B2,C1,C2,C3,C4,D1,D2,D3,E1,F1,F2,F3,F4,G1,G2,G3,H1 phaseStyle
+    class B1a,B1b,B1c workerStyle
+    class D3a,D3b mediaStyle
+    class F3,F4,G1,G2,G3,H1 outputStyle

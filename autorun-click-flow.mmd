@@ -1,0 +1,121 @@
+```mermaid
+---
+title: When You Click 'Autorun' - Complete Flow
+diagram-type: flow
+---
+
+flowchart TD
+    %% USER ACTION
+    A0[👆 UI Click: 'Autorun Video'] --> A1[POST /api/runs/create]
+    
+    %% RUN CREATION
+    A1 --> B0[channel_manager.create_run]
+    B0 --> B1[Validate channel config exists]
+    B1 --> B2[Check daily run limit]
+    B2 --> B3[Generate run_id: YYYYMMDD_HHMMSS_XXXX_title]
+    B3 --> B4[Create run directory structure:<br/>runs/{run_id}/{assets/,broll/,out/}]
+    B4 --> B5[Write run.json with initial state]
+    B5 --> B6[Return run_id to UI]
+
+    %% FULL PIPELINE EXECUTION
+    B6 --> C0[workflow_engine.run_full_pipeline]
+    
+    %% PHASE 1: PARALLEL WORKERS
+    C0 --> C1[run_phase1 - Launch 3 parallel workers]
+    C1 --> C1A[Packaging Worker (fast tier)<br/>- Generate 5 title options<br/>- Thumbnail brief<br/>- Story arc preview]
+    C1 --> C1B[Policy Worker (reasoning tier)<br/>- Strike risk analysis<br/>- Demonetization check<br/>- Copyright audit]
+    C1 --> C1C[Forecast Worker (reasoning tier)<br/>- Predict reach tier<br/>- Identify bottleneck<br/>- Hook advice]
+    
+    C1A & C1B & C1C --> C2[Update run.json status: gate1_waiting]
+    C2 --> C3[Auto-approve Gate 1]
+    C3 --> C4[Write phase1.json with results]
+
+    %% PHASE 2/3: SCRIPT WRITER + TTS
+    C4 --> D0[run_prepare]
+    D0 --> D1[Script Writer Worker (reasoning tier)]
+    D1 --> D2[Write script.txt - spoken words]
+    D2 --> D3[Fact Gate Worker (fast tier)]
+    D3 --> D4[Write SOURCES.md - verified references]
+    D4 --> D5[Natural TTS Synthesis]
+    D5 --> D6[Generate audio/narration.wav]
+    D6 --> D7[Generate audio/words.json - timestamps]
+    D7 --> D8[Update run.json status: audio_ready]
+
+    %% PHASE 4: BEAT DIRECTOR + MEDIA SWARM
+    D8 --> E0[run_beats]
+    E0 --> E1[Beat Director Worker]
+    E1 --> E2[Slice script into beats<br/>(max 3.0s Shorts / 4.0s Long)]
+    E2 --> E3[Parallel Media Swarm<br/><b color="green">B-Roll:</b> resolve queries<br/><b color="blue">Scene:</b> render templates]
+    E3 --> E4[Write beats.json - beat-by-beat plan]
+    E4 --> E5[Write segments/beat_XX.mp4 - rendered beats]
+
+    %% PHASE 5: COMPOSE + RENDER
+    E5 --> F0[run_render]
+    F0 --> F1[Video Composer - Parallel FFmpeg]
+    F1 --> F2[Concatenate segments.mp4]
+    F2 --> F3[Mix with BGM + SFX<br/>-14 LUFS normalized]
+    F3 --> F4[Generate ASS captions - kinetic style]
+    F4 --> F5[Burn captions into video]
+    F5 --> F6[Extract QA contact sheet<br/>12-frame review grid]
+    F6 --> F7[Vision QA Worker<br/>inspect for issues]
+    F7 --> F8[Cut YouTube Shorts<br/>cut_shorts.py]
+    F8 --> F9[Write out/final.mp4 - master]
+    F9 --> F10[Write out/final_9x16.mp4]
+    F10 --> F11[Write out/shorts/*.mp4]
+    F11 --> F12[Update status: completed]
+
+    %% ===== KEY COMPONENTS =====
+    subgraph COMPONENTS [Key Components]
+        direction TB
+        WE[workflow_engine.py<br/>Orchestrator]
+        OC[omniroute_client.py<br/>Worker calls]
+        VE[broll_engine.py<br/>Media fetcher]
+        SR[scene_renderer.py<br/>Template renderer]
+        VC[video_composer.py<br/>FFmpeg composer]
+        RN[natural_tts.py<br/>Voice synthesis]
+        RT[render_tools.py<br/>Captions/extract]
+    end
+
+    %% ===== DATA FLOW =====
+    subgraph FILES [Run Output Files]
+        direction TB
+        F_RUN[run.json]
+        F_PHASE1[phase1.json]
+        F_SCRIPT[script.txt]
+        F_BEATS[beats.json]
+        F_NARR[audio/narration.wav]
+        F_WORDS[audio/words.json]
+        F_SOURCES[SOURCES.md]
+        F_SEG[assets/segments/*.mp4]
+        F_BROLL[broll/*.mp4, broll_manifest.json]
+        F_FINAL[out/final.mp4]
+        F_SHORTS[out/shorts/*.mp4]
+        F_QA[qa.jpg, qa_report.json]
+    end
+
+    %% ===== GPU UTILIZATION PATH =====
+    subgraph GPU [GPU-Accelerated Pipeline]
+        direction TB
+        G_CHROMIUM[Chromium<br/>renders frames to GPU memory]
+        G_FFMPEG[FFmpeg NVENC<br/>h264_nvenc encoding]
+        G_HWUPLOAD[hwupload_cuda filter]
+    end
+
+    G_CHROMIUM --> G_HWUPLOAD
+    G_HWUPLOAD --> G_FFMPEG
+
+    %% ===== CONNECT ALL =====
+    classDef phaseStyle fill:#e6f3ff,stroke:#0066cc,stroke-width:2px
+    classDef workerStyle fill:#fff2cc,stroke:#cc9900,stroke-width:1px
+    classDef fileStyle fill:#f5f5f5,stroke:#666666,stroke-width:1px
+    classDef gpuStyle fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px
+    
+    class C1,D0,E0,F0,C2,C3,D4,D8,E4,F12 phaseStyle
+    class C1A,C1B,C1C,D1,D3,F7 workerStyle
+    class F_RUN,F_PHASE1,F_SCRIPT,F_BEATS,F_NARR,F_WORDS,F_SOURCES,F_SEG,F_BROLL,F_FINAL,F_SHORTS,F_QA fileStyle
+    class GPU gpuStyle
+
+    style A0 fill:#ffebee,stroke:#c62828,stroke-width:3px
+    style B6 fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px
+    style F12 fill:#c8e6c9,stroke:#2e7d32,stroke-width:3px
+```

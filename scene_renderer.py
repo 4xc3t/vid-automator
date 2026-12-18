@@ -1496,10 +1496,39 @@ def _render_batch(batch_json: Path) -> None:
                 return
         route.abort()
 
+    # Detect NVENC availability once at start of batch (optimization)
+    # Always run subprocess check; tests can mock scene_renderer.subprocess.run
+    nvenc_available = False
+    try:
+        nvenc_check = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-encoders"],
+            capture_output=True, text=True
+        )
+        nvenc_available = "h264_nvenc" in nvenc_check.stdout
+    except (subprocess.CalledProcessError, FileNotFoundError, AttributeError):
+        pass
+
     with tempfile.TemporaryDirectory(prefix="scene-batch-") as td:
         tmp = Path(td)
         with sync_playwright() as p:
-            launch_kwargs: dict[str, Any] = {"headless": True}
+            # Chromium GPU launch args - optimized for hardware acceleration
+            # KEY FIX: Removed --use-angle=swiftshader which forces software rasterization
+            # Use appropriate ANGLE backend based on hardware availability
+            angle_arg = "--use-angle=gl" if nvenc_available else "--use-angle=swiftshader"
+
+            launch_kwargs: dict[str, Any] = {
+                "headless": True,
+                "args": [
+                    "--enable-gpu",
+                    "--ignore-gpu-blocklist",
+                    "--gpu-rasterization=enabled",
+                    "--enable-native-gpu-memory-buffers",
+                    "--enable-zero-copy",
+                    "--use-angle=gl",
+                    "--disable-software-rasterizer",
+                    "--enable-features=WebRSTERasterizer,HardwareMediaKeyHandling",
+                ],
+            }
             chromium_exe = _find_chromium_executable()
             if chromium_exe:
                 launch_kwargs["executable_path"] = chromium_exe
@@ -1542,24 +1571,51 @@ def _render_batch(batch_json: Path) -> None:
                 fd, tmp_out_name = tempfile.mkstemp(dir=out_mp4.parent, prefix=f".{out_mp4.stem}-", suffix=".mp4")
                 os.close(fd)
                 tmp_out_mp4 = Path(tmp_out_name)
-                try:
+
+                # Try NVENC with GPU acceleration, fall back to libx264 on any failure
+                # Use NVENC availability detected at batch start (not per-scene)
+                if nvenc_available:
+                    enc_args = ["-c:v", "h264_nvenc", "-preset", "p1", "-rc", "constqp", "-qp", "18"]
+                    render_vf = f"hwupload_cuda,format=nv12,{vf}"
+                    try:
+                        subprocess.run(
+                            [
+                                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                                "-framerate", str(fps),
+                                "-i", str(fdir / "f_%04d.png"),
+                                "-vf", render_vf,
+                                *extra_dur_args,
+                                *enc_args,
+                                "-pix_fmt", "yuv420p",
+                                "-movflags", "+faststart",
+                                str(tmp_out_mp4),
+                            ],
+                            check=True,
+                        )
+                    except subprocess.CalledProcessError:
+                        nvenc_available = False
+
+                # Fallback: use libx264 CPU encoding
+                if not nvenc_available:
+                    enc_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17"]
+                    render_vf = vf
                     subprocess.run(
                         [
                             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                             "-framerate", str(fps),
                             "-i", str(fdir / "f_%04d.png"),
-                            "-vf", vf,
+                            "-vf", render_vf,
                             *extra_dur_args,
-                            "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-crf", "17",
+                            *enc_args,
+                            "-pix_fmt", "yuv420p",
                             "-movflags", "+faststart",
                             str(tmp_out_mp4),
                         ],
                         check=True,
                     )
+
+                if tmp_out_mp4.exists():
                     os.replace(tmp_out_mp4, out_mp4)
-                finally:
-                    if tmp_out_mp4.exists():
-                        tmp_out_mp4.unlink(missing_ok=True)
 
                 cache_mp4 = sc.get("cache_mp4")
                 if cache_mp4:
@@ -1575,7 +1631,7 @@ def render_scenes_parallel(
     width: int = 1080,
     height: int = 1920,
     fps: int = 30,
-    max_workers: int = 4,
+    max_workers: int = 16,
     cache_dir: Path | None = None,
 ) -> list[str]:
     """Render template/stickman scenes across parallel Chromium subprocesses."""
@@ -1613,7 +1669,7 @@ def render_scenes_parallel(
     if not pending_scenes:
         return [str(sc["out_mp4"]) for sc in scenes]
 
-    worker_count = max(1, min(int(max_workers), len(pending_scenes), 4))
+    worker_count = max(1, min(int(max_workers), len(pending_scenes)))
     chunks: list[list[dict[str, Any]]] = [[] for _ in range(worker_count)]
     for i, sc in enumerate(pending_scenes):
         chunks[i % worker_count].append(sc)

@@ -16,12 +16,78 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from audio_tools import get_media_info, run_ffmpeg  # noqa: E402
+import subprocess
 from render_tools import (  # noqa: E402
     burn_captions,
     extract_qa_sheet,
     generate_ass_captions,
     validate_beats,
 )
+
+
+import shutil
+import subprocess
+
+def _detect_nvenc_available() -> bool:
+    """Check if NVIDIA NVENC encoder is available on this system."""
+    if not shutil.which("ffmpeg"):
+        return False
+    result = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-encoders"],
+        capture_output=True,
+        text=True,
+    )
+    return "h264_nvenc" in result.stdout
+
+
+def _get_encoder_settings(use_gpu: bool | None = None) -> dict[str, str]:
+    """Return encoder settings, auto-detecting GPU availability if use_gpu is None."""
+    if use_gpu is None:
+        use_gpu = _detect_nvenc_available()
+
+    if use_gpu:
+        return {
+            "vcodec": "h264_nvenc",
+            "preset": "p1",
+            "rc": "constqp",
+            "qp": "18",
+        }
+    return {
+        "vcodec": "libx264",
+        "preset": "veryfast",
+        "crf": "17",
+    }
+
+# Detect GPU availability at import time
+_NVENC_AVAILABLE = _detect_nvenc_available()
+_USE_GPU_ENCODING = _NVENC_AVAILABLE
+ENC_SETTINGS = _get_encoder_settings(_USE_GPU_ENCODING)
+
+ENC_VCODEC = ENC_SETTINGS["vcodec"]
+ENC_PRESET = ENC_SETTINGS.get("preset", "veryfast")
+ENC_RC = ENC_SETTINGS.get("rc", "crf")
+ENC_QP = ENC_SETTINGS.get("qp", "17")
+
+
+def _build_encoder_args(use_gpu: bool = False) -> tuple[list[str], bool]:
+    """Build encoder args list based on available encoder settings.
+
+    Args:
+        use_gpu: If True and NVENC is available, use GPU-accelerated encoding
+                 with hwupload_cuda filter. Falls back to CPU encoding on failure.
+
+    Returns:
+        Tuple of (args list, use_hwupload filter flag)
+    """
+    if use_gpu and ENC_VCODEC == "h264_nvenc":
+        args = ["-c:v", ENC_VCODEC, "-preset", ENC_PRESET, "-rc", ENC_RC, "-qp", ENC_QP]
+        return args, True
+    args = ["-c:v", ENC_VCODEC, "-preset", ENC_PRESET]
+    if ENC_RC == "constqp" and ENC_QP:
+        args.extend(["-rc", ENC_RC, "-qp", ENC_QP])
+    else:
+        args.extend(["-crf", ENC_QP])
+    return args, False
 
 
 def _even_ceil(value: float) -> int:
@@ -56,10 +122,12 @@ def _render_single_segment(
             f"crop={width}:{height}:(iw-{width})/2:(ih-{height})/2,"
             f"setsar=1,fps={fps},format=yuv420p"
         )
+        enc_args = _build_encoder_args()
         run_ffmpeg([
             "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(base_video),
             "-an", "-vf", vf, "-t", f"{dur:.3f}",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", str(out_seg),
+            *enc_args,
+            str(out_seg),
         ])
         return idx, out_seg
 
@@ -82,10 +150,12 @@ def _render_single_segment(
             f"[1:v]{hflip}scale={pip_size}:{pip_size}:force_original_aspect_ratio=increase,crop={pip_size}:{pip_size},setsar=1,fps={fps},{circ}[pip];"
             f"[bg][pip]overlay={x_pos}:{y_pos}:shortest=1,setsar=1,fps={fps},format=yuv420p[out]"
         )
+        enc_args = _build_encoder_args()
         run_ffmpeg([
             *bg_in, "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(base_video),
             "-filter_complex", fc, "-map", "[out]", "-an", "-t", f"{dur:.3f}",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", str(out_seg),
+            *enc_args,
+            str(out_seg),
         ])
         return idx, out_seg
 
@@ -109,9 +179,11 @@ def _render_single_segment(
             ss_args = ["-ss", f"{req_offset:.2f}"] if (clip_dur > dur + req_offset + 0.5) else []
             in_args = ["-stream_loop", "-1", *ss_args, "-t", f"{dur:.3f}", "-i", str(asset)]
             vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,fps={fps},format=yuv420p"
+        enc_args = _build_encoder_args()
         run_ffmpeg([
             *in_args, "-an", "-vf", vf, "-t", f"{dur:.3f}",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", str(out_seg),
+            *enc_args,
+            str(out_seg),
         ])
         return idx, out_seg
 
@@ -129,7 +201,7 @@ def compose_video_parallel(
     bgm_path: Path | None = None,
     bgm_volume_db: float = -26.0,
     max_beat_sec: float = 4.0,
-    max_workers: int = 4,
+    max_workers: int = 16,
 ) -> dict[str, Any]:
     """Validate beats, render every segment in parallel, concatenate, mix SFX/BGM, and write out_mp4."""
     report = validate_beats(beats_path, max_beat_sec=max_beat_sec)
@@ -139,7 +211,7 @@ def compose_video_parallel(
 
     with tempfile.TemporaryDirectory(prefix="yt-par-render-") as tmp_dir:
         tmp = Path(tmp_dir)
-        pool_size = max(1, min(int(max_workers), len(beats), 6))
+        pool_size = max(1, min(int(max_workers), len(beats)))
         rendered: dict[int, Path] = {}
 
         with ThreadPoolExecutor(max_workers=pool_size) as pool:

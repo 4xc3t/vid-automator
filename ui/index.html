@@ -988,9 +988,10 @@
             <div class="field"><label for="ch_ratio">Default Ratio</label><select id="ch_ratio"></select></div>
             <div class="field"><label for="ch_stickman">Stickman Style</label><select id="ch_stickman"></select></div>
           </div>
+          <div id="stickmanPreviews" class="preview-strip"></div>
           <div class="field-row-2">
-            <div class="field"><label for="ch_humor">Humor &amp; Tone Style</label><select id="ch_humor"></select></div>
-            <div class="field"><label for="ch_humor_notes">Humor Guidance Notes</label><input id="ch_humor_notes" placeholder="Gen-Z dry irony, relatable analogies..." /></div>
+            <div class="field"><label for="ch_humor">Humor &amp; Tone Style</label><select id="ch_humor" onchange="onHumorToneChange()"></select></div>
+            <div class="field"><label for="ch_humor_notes">Humor Guidance Notes</label><input id="ch_humor_notes" placeholder="Sharp Gen-Z dry irony, self-aware dev/student analogies, fast deadpan punchlines, and relatable exaggerations — zero forced corporate slang." /></div>
           </div>
           <div class="field">
             <label for="ch_recipe">Visual Design Recipe</label>
@@ -1004,7 +1005,7 @@
           <div class="field-row">
             <div class="field"><label for="ch_vprov">Voice Provider</label><select id="ch_vprov" onchange="populateVoices()"></select></div>
             <div class="field"><label for="ch_vid">Voice ID</label><select id="ch_vid"></select></div>
-            <div class="field"><label for="ch_speed">Speech Speed (1.15x default)</label><input id="ch_speed" type="number" step="0.01" value="1.15" /></div>
+            <div class="field"><label for="ch_speed">Speech Speed (1.0x default)</label><input id="ch_speed" type="number" step="0.01" value="1.0" /></div>
           </div>
           <div style="display:flex;gap:12px;align-items:center;margin-top:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-ghost btn-sm" onclick="auditionVoice()">Audition Voice Sample</button>
@@ -1295,9 +1296,10 @@ function applyChannelFormDefaults() {
   document.getElementById('ch_humor_notes').value = OPTIONS.default_humor_notes || DEFAULT_HUMOR_NOTES;
   setValOrFirst('ch_recipe', 'd01_braun_swiss_orange');
   setValOrFirst('ch_vprov', 'kokoro');
-  document.getElementById('ch_speed').value = '1.15';
+  document.getElementById('ch_speed').value = '1.0';
   populateVoices('af_heart');
   renderStylePreviews();
+  renderStickmanPreviews();
 }
 
 async function init() {
@@ -1357,6 +1359,27 @@ function renderStylePreviews() {
   const rid = document.getElementById('ch_recipe').value;
   const urls = (OPTIONS.style_previews && OPTIONS.style_previews[rid]) || [];
   document.getElementById('stylePreviews').innerHTML = urls.slice(0, 6).map(u => `<img src="${esc(u)}" alt="${esc(rid)} preview" />`).join('');
+}
+
+function renderStickmanPreviews() {
+  const urls = OPTIONS.stickman_previews || [];
+  document.getElementById('stickmanPreviews').innerHTML = urls.map(u => `<img src="${esc(u)}" alt="stickman preview" />`).join('');
+}
+
+const HUMOR_GUIDANCE_NOTES = {
+  genz_wit: 'Sharp Gen-Z dry irony, self-aware dev/student analogies, fast deadpan punchlines, and relatable exaggerations — zero forced corporate slang.',
+  unhinged: 'Chaotic, unhinged energy. Rapid-fire punchlines, meme overload, self-aware absurdity, maximal chaos, high energy, breaking reality.',
+  light: 'Subtle wit, gentle clever remarks, 1-2 smart observations, light sarcasm, easygoing tone.',
+  none: 'No humor, straightforward tone, factual delivery, neutral language, professional tone.'
+};
+
+function onHumorToneChange() {
+  const tone = document.getElementById('ch_humor').value;
+  const notesEl = document.getElementById('ch_humor_notes');
+  const defaultNotes = notesEl.value === DEFAULT_HUMOR_NOTES || notesEl.value === '';
+  if (defaultNotes && tone in HUMOR_GUIDANCE_NOTES) {
+    notesEl.value = HUMOR_GUIDANCE_NOTES[tone];
+  }
 }
 
 async function loadChannels() {
@@ -1442,6 +1465,7 @@ function editChannel(slug, refreshList = true) {
   document.getElementById('ch_humor_notes').value = (ch.tone && ch.tone.humor_notes) || '';
   document.getElementById('ch_recipe').value = ch.visual_style.design_recipe;
   renderStylePreviews();
+  renderStickmanPreviews();
   document.getElementById('ch_vprov').value = ch.voice.provider;
   populateVoices(ch.voice.voice_id);
   document.getElementById('ch_speed').value = ch.voice.speed;
@@ -1473,7 +1497,7 @@ async function saveChannel(e) {
     humor_notes: document.getElementById('ch_humor_notes').value,
     voice_provider: document.getElementById('ch_vprov').value,
     voice_id: document.getElementById('ch_vid').value,
-    speed: safeFloat(document.getElementById('ch_speed').value, 1.15),
+    speed: safeFloat(document.getElementById('ch_speed').value, 1.0),
     avg_views: safeInt(document.getElementById('ch_views').value, 0),
     ctr_pct: safeFloat(document.getElementById('ch_ctr').value, 0),
     avd_pct: safeFloat(document.getElementById('ch_avd').value, 0),
@@ -1520,7 +1544,7 @@ async function auditionVoice() {
       body: JSON.stringify({
         provider: document.getElementById('ch_vprov').value,
         voice_id: document.getElementById('ch_vid').value,
-        speed: safeFloat(document.getElementById('ch_speed').value, 1.15),
+        speed: safeFloat(document.getElementById('ch_speed').value, 1.0),
       }),
     });
     if (!res.ok) {

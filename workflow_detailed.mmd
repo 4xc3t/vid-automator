@@ -1,0 +1,103 @@
+```mermaid
+---
+title: Multi-Channel YouTube Video Generation - Detailed Architecture
+diagram-type: flow
+---
+
+flowchart TB
+    %% ===== ENTRY POINTS =====
+    subgraph ENTRY [Entry Points]
+        direction TB
+        CLI[CLI: workflow_engine.py]
+        WEB[Web UI: ui/server.py]
+        API[/api/runs endpoint]
+    end
+
+    %% ===== PHASE 1: CONTENT STRATEGY =====
+    subgraph PHASE1 [Phase 1: Content Strategy & QA]
+        direction TB
+        P1_FLOW[run_phase1<br/>workflow_engine.py]
+        
+        P1_FLOW --> PKG[Packaging Worker<br/>omniroute_client.py]
+        P1_FLOW --> POL[Policy Worker<br/>omniroute_client.py]
+        P1_FLOW --> FRC[Forecast Worker<br/>omniroute_client.py]
+    end
+
+    %% ===== PHASE 2/3: SCRIPT & AUDIO =====
+    subgraph PHASE23 [Phase 2/3: Script Writing & TTS]
+        direction TB
+        P2_FLOW[run_prepare<br/>workflow_engine.py]
+        
+        P2_FLOW --> SCR[Script Writer<br/>omniroute_client.py]
+        SCR --> FACT[Fact Gate<br/>omniroute_client.py]
+        FACT --> TTS[Natural TTS<br/>natural_tts.py module]
+    end
+
+    %% ===== PHASE 4: BEAT PLANNING =====
+    subgraph PHASE4 [Phase 4: Beat Planning & Media Generation]
+        direction TB
+        P4_FLOW[run_beats<br/>workflow_engine.py]
+        
+        P4_FLOW --> BD[Beat Director<br/>omniroute_client.py]
+        BD --> BROLL[broll_engine.py<br/>resolve_broll_beats_parallel]
+        BD --> SCENE[scene_renderer.py<br/>render_scenes_parallel]
+    end
+
+    %% ===== PHASE 5: COMPOSITION =====
+    subgraph PHASE5 [Phase 5: Video Composition & Output]
+        direction TB
+        P5_FLOW[run_render<br/>workflow_engine.py]
+        
+        P5_FLOW --> COMP[video_composer.py<br/>compose_video_parallel]
+        COMP --> CAP[generate_ass_captions<br/>render_tools.py]
+        CAP --> BURN[burn_captions<br/>render_tools.py]
+        BURN --> QA[extract_qa_sheet<br/>render_tools.py]
+        QA --> VISION[Vision QA Worker<br/>omniroute_client.py]
+        VISION --> SHORTS[cut_shorts.py<br/>YouTube Shorts slice]
+    end
+
+    %% ===== DATA FLOW =====
+    subgraph DATA [Run Data Store]
+        direction TB
+        META[run.json<br/>metadata & status]
+        META --> PHASE1_JSON[phase1.json<br/>titles, risks, forecast]
+        PHASE1_JSON --> SCRIPT[script.txt<br/>spoken script]
+        SCRIPT --> BEATS[beats.json<br/>beat-by-beat plan]
+        BEATS --> SEGMENTS[segments/*.mp4<br/>rendered beats]
+        SEGMENTS --> FINAL[out/final.mp4<br/>composed video]
+        FINAL --> SHORTS_OUT[out/shorts/*.mp4<br/>shorts versions]
+    end
+
+    %% ===== CONNECTIONS =====
+    ENTRY --> P1_FLOW
+    P1_FLOW --> META
+    P2_FLOW --> META
+    P4_FLOW --> BEATS
+    P4_FLOW --> SEGMENTS
+    P5_FLOW --> FINAL
+    FINAL --> SHORTS_OUT
+    
+    %% ===== BUDGET & LIMITS =====
+    subgraph INFRA [Infrastructure]
+        direction TB
+        CHAN[channels/<slug>/channel.json<br/>config: limits, voice, style]
+        OMN[OmniRoute<br/>http://localhost:20128]
+        FFMPEG[FFmpeg<br/>h264_nvenc GPU encoding]
+        BUDGET[Budget Tracking<br/>$2.00/run cap]
+    end
+    
+    %% ===== CONNECT INFRA =====
+    CHAN --> ENTRY
+    OMN --> PKG & POL & FRC & SCR & FACT & BD & VISION
+    FFMPEG --> SCENE & COMP & BURN & QA
+    BUDGET --> P1_FLOW & P2_FLOW & P4_FLOW & P5_FLOW
+
+    %% ===== CUES FOR AUTORUN CLICK =====
+    style ENTRY fill:#ffebee,stroke:#c62828,stroke-width:2px
+    style PHASE1 fill:#e8f5e9,stroke:#2e7d32
+    style PHASE23 fill:#fff3e0,stroke:#ef6c00
+    style PHASE4 fill:#fce4ec,stroke:#c2185b
+    style PHASE5 fill:#e0f2f1,stroke:#00796b
+    style DATA fill:#fafafa,stroke:#424242
+    style INFRA fill:#e3f2fd,stroke:#1565c0
+```

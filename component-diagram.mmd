@@ -1,0 +1,107 @@
+```mermaid
+---
+title: Multi-Channel System - Component Architecture
+diagram-type: flow
+---
+
+flowchart TB
+    subgraph WEB_UI [Web UI & API]
+        direction TB
+        UI[ui/server.py<br/>FastAPI Server]
+        ROUTES[/API Routes<br/>GET/POST endpoints]
+        CHAN_MGR[channel_manager.py<br/>Channel configs]
+    end
+
+    subgraph WORKFLOW [Workflow Engine]
+        direction TB
+        WF[workflow_engine.py<br/>Main orchestrator]
+        PHASE1[run_phase1<br/>3 parallel workers]
+        PREP[run_prepare<br/>Script + TTS]
+        BEATS[run_beats<br/>Beat director]
+        RENDER[run_render<br/>Video compose]
+    end
+
+    subgraph AI_WORKERS [AI Workers via OmniRoute]
+        direction TB
+        OMNI[omniroute_client.py<br/>Direct API client]
+        RUN_PARALLEL[run_workers_parallel<br/>ThreadPool bounded]
+        CALL_WORKER[call_worker<br/>Single worker call]
+        BUDGET[BudgetTracker<br/>Token/USD limits]
+        PACKAGING[Pkg Worker<br/>Title/SEO strategist]
+        POLICY[Policy Worker<br/>Risk auditor]
+        FORECAST[Forecast Worker<br/>Reach predictor]
+        SCRIPT_WRITER[Script Writer<br/>Hook & narrative]
+        FACT_GATE[Fact Gate<br/>Truth checker]
+        BEAT_DIR[Beat Director<br/>Visual planner]
+        VISION_QA[Vision QA<br/>Quality inspector]
+    end
+
+    subgraph MEDIA [Media Generation]
+        direction TB
+        BR[video_composer.py<br/>FFmpeg parallel compose]
+        SR[scene_renderer.py<br/>Chromium + JS renderer]
+        BRE[video_composer.py<br/>B-roll engine]
+        TABS[Natural TTS<br/>voice synthesis]
+    end
+
+    subgraph OUTPUTS [File Outputs]
+        direction TB
+        METADATA[run.json<br/>Status & metadata]
+        PHASE1_JSON[phase1.json<br/>AI worker outputs]
+        SCRIPT[script.txt<br/>Narration script]
+        BEATS_JSON[beats.json<br/>Beat plan]
+        AUDIO[audio/]<br/>- narration.wav<br/>- words.json
+        BRoll[broll/]<br/>- manifest<br/>- clips
+        SEGMENTS[segments/]<br/>beat_XX.mp4 files
+        OUT[out/]<br/>- final.mp4<br/>- shorts/
+        QA[qa.jpg<br/>Contact sheet<br/>qa_report.json]
+    end
+
+    subgraph INFRA [Infrastructure]
+        direction TB
+        OMNIR_ROUTE[OmniRoute<br/>localhost:20128/<br/>/v1/chat/completions]
+        CHROMIUM[Chromium<br/>headless browser]
+        FFMPEG[FFmpeg<br/>-c:v h264_nvenc GPU]
+        GPU[NVIDIA RTX<br/>hardware encoder]
+        FILESYS[channels/<slug>/]<br/>- channel.json<br/>- runs/<br/>- bgm/
+    end
+
+    %% Connections
+    WEB_UI --> WORKFLOW
+    CHAN_MGR -.-> WEB_UI
+    
+    WORKFLOW --> AI_WORKERS
+    WORKFLOW --> MEDIA
+    
+    AI_WORKERS --> OMNI
+    MEDIA --> BR & SR & BRE & TABS
+    
+    OMNI --> OMNIR_ROUTE
+    SR --> CHROMIUM
+    BR --> FFMPEG
+    FFMPEG --> GPU
+    
+    WF --> OUTPUTS
+    OMNI --> OUTPUTS
+    BR --> OUTPUTS
+    SR --> OUTPUTS
+    
+    FILESYS --> OUTPUTS
+    
+    %% Styling
+    classDef uiFill fill:#e3f2fd,stroke:#1565c0,stroke-width:2px
+    classDef workerFill fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
+    classDef mediaFill fill:#e8f5e9,stroke:#2e7d32,stroke-width:2px
+    classDef outFill fill:#fff3e0,stroke:#ef6c00,stroke-width:2px
+    classDef infraFill fill:#f5f5f5,stroke:#616161,stroke-width:1px
+    
+    class WEB_UI,ROUTES,CHAN_MGR uiFill
+    class AI_WORKERS,OMNI,BUDGET workerFill
+    class MEDIA,BR,SR,BRE,TABS mediaFill
+    class OUTPUTS FILES outFill
+    class OMNIR_ROUTE,CHROMIUM,FFMPEG,GPU,FILESYS infraFill
+
+    style UI fill:#bbdefb,stroke:#0d47a1,stroke-width:3px
+    style WF fill:#e1bee7,stroke:#4a148c,stroke-width:3px
+    style BR fill:#c8e6c9,stroke:#1b5e20,stroke-width:3px
+```

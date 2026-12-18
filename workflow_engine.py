@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -811,6 +812,24 @@ def _render_ratio_output(
     return final_out
 
 
+def _auto_export(rdir: Path, slug: str, run_id: str) -> None:
+    """Copy the finished final.mp4 to the export folder with an LLM-generated filename.
+
+    Non-blocking: export problems are logged to run.log and never fail the render.
+    Set VIDMAKER_AUTO_EXPORT=0 to disable.
+    """
+    if os.environ.get("VIDMAKER_AUTO_EXPORT", "1").strip().lower() in ("0", "false", "no", "off"):
+        return
+    try:
+        import export_finals
+
+        exported = export_finals.export_ready_runs(channel_slug=slug, run_id=run_id)
+        for item in exported:
+            _log(rdir, f"Exported -> {Path(str(item.get('target', ''))).name}")
+    except Exception as exc:  # noqa: BLE001 - export must never break rendering
+        _log(rdir, f"Auto-export note (non-blocking): {type(exc).__name__}: {str(exc)[:200]}")
+
+
 def run_render(slug: str, run_id: str, vision_qa: bool = True) -> dict[str, Any]:
     """Phase 5: Parallel FFmpeg compose + ASS kinetic captions + qa.jpg + Vision QA + Shorts cut."""
     ch = cm.get_channel(slug)
@@ -931,7 +950,9 @@ def run_render(slug: str, run_id: str, vision_qa: bool = True) -> dict[str, Any]
             _log(rdir, f"Vision QA note (non-blocking): {exc}")
 
     _log(rdir, f"Render completed -> {qa_target.name}")
-    return _update_run(rdir, {"status": "completed", "qa_report": qa_report})
+    result = _update_run(rdir, {"status": "completed", "qa_report": qa_report})
+    _auto_export(rdir, slug, run_id)
+    return result
 
 
 def run_full_pipeline(

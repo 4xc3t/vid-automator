@@ -1,0 +1,48 @@
+{
+  "slug": "slop",
+  "name": "slop",
+  "niche": "brainrot content ",
+  "target_audience": "kids and under 18 people",
+  "language": "en",
+  "mode": "headless",
+  "default_ratio": "9:16",
+  "default_bgm_id": "",
+  "default_bgm_volume_db": -26.0,
+  "visual_style": {
+    "design_recipe": "d10_tactile_3d",
+    "stickman_style": "B2",
+    "max_beat_sec_long": 4.0,
+    "max_beat_sec_shorts": 3.0,
+    "animation_speed_mult": 1.5
+  },
+  "tone": {
+    "humor_style": "unhinged",
+    "humor_notes": "heavy meme style "
+  },
+  "voice": {
+    "provider": "kokoro",
+    "voice_id": "am_adam",
+    "speed": 0.8,
+    "comma_ms": 120,
+    "period_ms": 185,
+    "max_gap_ms": 85,
+    "tail_ms": 30
+  },
+  "baseline": {
+    "avg_views": 0,
+    "ctr_pct": 0.0,
+    "avd_pct": 0.0,
+    "primary_traffic": "tiktok / Shorts Feed"
+  },
+  "guardrails": {
+    "banned_topics": [],
+    "notes": ""
+  },
+  "limits": {
+    "max_daily_runs": 5,
+    "max_concurrent_workers": 20,
+    "budget_usd_cap": 2.0
+  },
+  "created_at": "2026-12-18T09:38:55.865658+00:00",
+  "updated_at": "2026-12-18T13:46:55.105135+00:00"
+}

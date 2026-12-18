@@ -2076,7 +2076,7 @@ def resolve_broll_beats_parallel(
     broll_dir: Path,
     sources_md: Path | None = None,
     is_vertical: bool = True,
-    max_workers: int = 4,
+    max_workers: int = 16,
     allow_web: bool = True,
     channel_broll_dir: Path | None = None,
     raw_cache_dir: Path | None = None,
