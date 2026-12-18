@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+.voice_previews/
+channels/*/runs/
+*.mp4
+*.wav
+.pytest_cache/
+.coverage
+MoneyPrinterTurbo/

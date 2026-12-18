@@ -1,0 +1,50 @@
+{
+  "slug": "one",
+  "name": "one",
+  "niche": "Tech talks and Stories",
+  "target_audience": "curious learners and students (school and engineering primarly)",
+  "language": "en",
+  "mode": "headless",
+  "default_ratio": "9:16",
+  "visual_style": {
+    "design_recipe": "d08_swiss_kinetic_limestone",
+    "stickman_style": "B5",
+    "max_beat_sec_long": 4.0,
+    "max_beat_sec_shorts": 3.0,
+    "animation_speed_mult": 1.5
+  },
+  "voice": {
+    "provider": "kokoro",
+    "voice_id": "af_heart",
+    "speed": 1.18,
+    "comma_ms": 120,
+    "period_ms": 185,
+    "max_gap_ms": 85,
+    "tail_ms": 30
+  },
+  "baseline": {
+    "avg_views": 0,
+    "ctr_pct": 0.0,
+    "avd_pct": 0.0,
+    "primary_traffic": "Browse / Shorts Feed"
+  },
+  "guardrails": {
+    "banned_topics": [
+      "politics",
+      "religion",
+      "hatred"
+    ],
+    "notes": ""
+  },
+  "limits": {
+    "max_daily_runs": 5,
+    "max_concurrent_workers": 4,
+    "budget_usd_cap": 2.0
+  },
+  "created_at": "2026-12-17T15:35:30.883815+00:00",
+  "updated_at": "2026-12-17T17:31:09.517631+00:00",
+  "tone": {
+    "humor_style": "genz_wit",
+    "humor_notes": "Sharp Gen-Z dry irony, self-aware dev/student analogies, fast deadpan punchlines, and relatable exaggerations \u2014 zero forced corporate slang."
+  }
+}

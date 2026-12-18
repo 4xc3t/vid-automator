@@ -1,0 +1,2236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VidMaker — Multi-Channel YouTube Studio</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%23d94200'/></svg>" />
+  <style>
+    :root {
+      --bg: #f4f5f7;
+      --surface: #ffffff;
+      --surface-subtle: #f8f9fb;
+      --ink: #11151c;
+      --ink-secondary: #475061;
+      --muted: #5e6778;
+      --border: #dfe3ea;
+      --border-strong: #c8cfd9;
+      --accent: #d94200;
+      --accent-hover: #bd3900;
+      --accent-soft: #fff3ed;
+      --ok: #047857;
+      --ok-soft: #ecfdf5;
+      --warn: #b45309;
+      --warn-soft: #fffbeb;
+      --bad: #b91c1c;
+      --bad-soft: #fef2f2;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 12px;
+      --shadow-sm: 0 1px 2px rgba(17, 21, 28, 0.05);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--ink);
+      background-color: var(--bg);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* Top Bar */
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-mark {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .nav-tabs {
+      display: flex;
+      gap: 4px;
+      background: var(--surface-subtle);
+      padding: 4px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+    }
+    .tab-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-secondary);
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 36px;
+    }
+    .tab-btn:hover { color: var(--ink); background: rgba(17, 21, 28, 0.04); }
+    .tab-btn[aria-selected="true"] {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--border);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--ink-secondary);
+    }
+    .status-pill.ok { background: var(--ok-soft); border-color: #a7f3d0; color: var(--ok); }
+    .status-pill.warn { background: var(--warn-soft); border-color: #fde68a; color: var(--warn); }
+    .status-pill.bad { background: var(--bad-soft); border-color: #fecaca; color: var(--bad); }
+
+    /* Layout */
+    main {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: 350px minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }
+    .rail { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      box-shadow: var(--shadow-sm);
+      min-width: 0;
+      max-width: 100%;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    h2 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+    h3 { margin: 0; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+    .muted-text { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+
+    /* Form Controls */
+    .fieldset {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      margin: 0 0 16px;
+      background: var(--surface);
+    }
+    .fieldset legend {
+      padding: 0 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .field { margin-bottom: 12px; }
+    .field:last-child { margin-bottom: 0; }
+    .field-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+    }
+    .field-row-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      margin-bottom: 4px;
+    }
+    input, select, textarea {
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      padding: 8px 10px;
+      min-height: 38px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      font-family: inherit;
+      font-size: 13px;
+      background: var(--surface);
+      color: var(--ink);
+    }
+    input[type="file"] { padding: 6px; font-size: 12px; }
+    input[type="checkbox"] { width: 16px; height: 16px; min-height: 16px; margin: 0; accent-color: var(--accent); }
+    textarea { min-height: 72px; resize: vertical; }
+
+    /* Buttons */
+    .btn {
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
+      padding: 8px 14px;
+      min-height: 36px;
+      font-family: inherit;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .btn-primary { background: var(--accent); color: #ffffff; }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-dark { background: var(--ink); color: #ffffff; }
+    .btn-dark:hover:not(:disabled) { background: #232a38; }
+    .btn-ok { background: var(--ok); color: #ffffff; }
+    .btn-ok:hover:not(:disabled) { background: #065f46; }
+    .btn-ghost { background: var(--surface-subtle); border-color: var(--border-strong); color: var(--ink); }
+    .btn-ghost:hover:not(:disabled) { background: #eceff4; }
+    .btn-sm { padding: 6px 10px; min-height: 30px; font-size: 12px; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Lists (Channels & Runs) */
+    .item-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 380px;
+      overflow-y: auto;
+    }
+    .list-btn {
+      width: 100%;
+      text-align: left;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      cursor: pointer;
+      font-family: inherit;
+      color: var(--ink);
+      display: block;
+    }
+    .list-btn:hover { border-color: var(--border-strong); background: var(--surface-subtle); }
+    .list-btn[aria-current="true"] {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .list-title {
+      font-weight: 600;
+      font-size: 13px;
+      line-height: 1.35;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .list-meta {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+      font-family: var(--mono);
+    }
+
+    /* Style Previews */
+    .preview-strip {
+      display: flex;
+      gap: 10px;
+      overflow-x: auto;
+      padding: 8px 0 4px;
+    }
+    .preview-strip img {
+      height: 112px;
+      width: auto;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      object-fit: contain;
+    }
+
+    /* Pipeline Stepper */
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin: 16px 0;
+    }
+    .step-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      background: var(--surface-subtle);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .step-card.done { background: var(--ok-soft); border-color: #a7f3d0; }
+    .step-card.active { background: var(--accent-soft); border-color: #fdba74; }
+    .step-card.error { background: var(--bad-soft); border-color: #fecaca; }
+    .step-num {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--ink-secondary);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .step-title { font-weight: 700; font-size: 13px; color: var(--ink); margin-top: 2px; }
+    .step-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    /* Sub-tabs inside Run Workspace */
+    .subtabs {
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid var(--border);
+      margin: 16px 0;
+      overflow-x: auto;
+    }
+    .subtab-btn {
+      border: none;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--ink-secondary);
+      padding: 10px 14px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .subtab-btn:hover { color: var(--ink); }
+    .subtab-btn[aria-selected="true"] {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+
+    /* Inline BGM Bar */
+    .bgm-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 10px;
+      padding: 12px 14px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      margin-bottom: 14px;
+    }
+    .bgm-bar .bgm-grow { flex: 1 1 220px; }
+    .bgm-bar .bgm-db { width: 92px; }
+    .bgm-bar .bgm-file { flex: 1 1 190px; }
+
+    /* Output Media Grid */
+    .media-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+    .media-box {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      background: var(--surface-subtle);
+    }
+    .video-stage {
+      width: 100%;
+      max-height: 440px;
+      border-radius: var(--radius-sm);
+      background: #0f172a;
+      display: block;
+    }
+    .qa-thumb-btn {
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: #0f172a;
+      cursor: zoom-in;
+      overflow: hidden;
+    }
+    .qa-thumb-img {
+      width: 100%;
+      max-height: 440px;
+      object-fit: contain;
+      display: block;
+    }
+
+    /* Structured Cards (Phase 1, Script, Beats) */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 10px;
+      margin: 12px 0;
+    }
+    .kpi {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+    }
+    .kpi .val { font-size: 18px; font-weight: 700; font-family: var(--mono); }
+    .kpi .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+
+    .title-pick-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+    .title-pick-btn {
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .title-pick-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .title-pick-btn.selected { border-color: var(--ok); background: var(--ok-soft); }
+
+    .risk-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 8px;
+      margin: 10px 0;
+    }
+    .risk-item {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      background: var(--surface-subtle);
+    }
+    .risk-k { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+    .risk-v { font-size: 13px; font-weight: 700; margin-top: 2px; }
+
+    .script-box {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      font-size: 15px;
+      line-height: 1.65;
+      white-space: pre-wrap;
+    }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-secondary);
+      background: var(--surface-subtle);
+    }
+
+    pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 14px;
+      border-radius: var(--radius-md);
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-x: auto;
+      max-height: 360px;
+      margin: 0;
+    }
+
+    details {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+      background: var(--surface-subtle);
+      margin-top: 10px;
+    }
+    details summary {
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    .empty-state {
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 32px 20px;
+      text-align: center;
+      color: var(--muted);
+      background: var(--surface-subtle);
+    }
+    .empty-state h3 { color: var(--ink); margin-bottom: 6px; }
+
+    dialog {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      max-width: 92vw;
+      max-height: 92vh;
+      background: var(--surface);
+      box-shadow: 0 20px 50px rgba(17, 21, 28, 0.25);
+    }
+    dialog::backdrop { background: rgba(17, 21, 28, 0.65); }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--ink);
+      color: #ffffff;
+      padding: 10px 16px;
+      border-radius: var(--radius-md);
+      font-size: 13px;
+      font-weight: 500;
+      z-index: 60;
+      box-shadow: 0 8px 24px rgba(17, 21, 28, 0.2);
+    }
+    .alert-bad {
+      background: var(--bad-soft);
+      border: 1px solid #fecaca;
+      color: var(--bad);
+      border-radius: var(--radius-md);
+      padding: 10px 14px;
+      font-size: 13px;
+      margin-bottom: 14px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .output-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .output-pill {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink-secondary);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .output-pill:hover { border-color: var(--accent); color: var(--ink); }
+    .output-pill.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .hidden { display: none !important; }
+
+    @media (max-width: 1080px) {
+      .workspace-grid { grid-template-columns: 1fr; }
+      .stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .media-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .topbar { padding: 12px 14px; }
+      .nav-tabs { width: 100%; flex-wrap: wrap; }
+      .tab-btn { flex: 1 1 auto; text-align: center; padding: 8px 10px; font-size: 12px; }
+      main { padding: 12px; }
+      .card { padding: 14px; }
+      .stepper { grid-template-columns: 1fr; }
+      .field-row, .field-row-2 { grid-template-columns: 1fr; }
+      .bgm-bar .bgm-grow, .bgm-bar .bgm-db, .bgm-bar .bgm-file { flex: 1 1 100%; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <h1>VidMaker Studio</h1>
+  </div>
+
+  <nav class="nav-tabs" role="tablist" aria-label="Workspace sections">
+    <button id="nav-studio" class="tab-btn" role="tab" aria-selected="true" aria-controls="panel-studio" onclick="switchTab('studio')">Video Studio</button>
+    <button id="nav-channels" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-channels" onclick="switchTab('channels')">Channels &amp; Limits</button>
+    <button id="nav-eval" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-eval" onclick="switchTab('eval')">Analytics &amp; Eval</button>
+  </nav>
+
+  <div id="omniStatus" class="status-pill" role="status" aria-live="polite">Checking OmniRoute...</div>
+</header>
+
+<main>
+  <!-- TAB 1: VIDEO STUDIO (Primary Workspace) -->
+  <section id="panel-studio" role="tabpanel" aria-labelledby="nav-studio" class="workspace-grid">
+    <aside class="rail" aria-label="Run launcher and history">
+      <div class="card">
+        <div class="card-header">
+          <h2>New Video Run</h2>
+        </div>
+
+        <div class="field">
+          <label for="run_channel">Channel</label>
+          <select id="run_channel" onchange="onRunChannelChange()"></select>
+          <p id="runChannelMeta" class="muted-text"></p>
+        </div>
+
+        <div class="field">
+          <label for="run_title">Video Topic or Title</label>
+          <input id="run_title" placeholder="e.g. Why 90% of AI Agents Fail in Production" />
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="run_mode">Mode</label>
+            <select id="run_mode" onchange="toggleHeadInputs()">
+              <option value="">Channel Default</option>
+              <option value="headless">headless</option>
+              <option value="head">head</option>
+              <option value="hybrid">hybrid (Camera + AI B-Roll/Scenes)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="run_ratio">Ratio</label>
+            <select id="run_ratio">
+              <option value="">Channel Default</option>
+              <option value="9:16">9:16 Shorts</option>
+              <option value="16:9">16:9 Long</option>
+              <option value="both">both (16:9 + 9:16 Shorts)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="run_humor">Humor</label>
+            <select id="run_humor"><option value="">Default</option></select>
+          </div>
+        </div>
+
+        <div id="headInputsBox" class="fieldset hidden" style="margin-top:8px;">
+          <legend>Talking-Head Media</legend>
+          <div class="field">
+            <label for="run_vid_path">Camera Video Path (.mp4)</label>
+            <input id="run_vid_path" placeholder="/path/to/video.mp4" />
+          </div>
+          <div class="field">
+            <label for="run_vid_file">Or Upload Camera Video</label>
+            <input id="run_vid_file" type="file" accept="video/*" />
+          </div>
+          <div class="field">
+            <label for="run_aud_path">Clean Mic Audio Path</label>
+            <input id="run_aud_path" placeholder="/path/to/audio.mp4" />
+          </div>
+          <div class="field">
+            <label for="run_aud_file">Or Upload Mic Audio</label>
+            <input id="run_aud_file" type="file" accept="audio/*,video/*" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="run_bgm_id">Background Music (Per-Video)</label>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <select id="run_bgm_id" style="flex:1;"></select>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="auditionBgm('run_bgm_id', 'newBgmPlayer')" aria-label="Preview selected background music">Preview</button>
+          </div>
+          <audio id="newBgmPlayer" controls class="hidden" style="height:32px;width:100%;margin-top:6px;"></audio>
+        </div>
+
+        <details>
+          <summary>Custom BGM file / dB level</summary>
+          <div class="field-row" style="margin-top:10px;">
+            <div class="field">
+              <label for="run_bgm_path">Local Audio Path</label>
+              <input id="run_bgm_path" placeholder="/path/to/music.mp3" />
+            </div>
+            <div class="field">
+              <label for="run_bgm_db">Level (dB)</label>
+              <input id="run_bgm_db" type="number" step="1" min="-42" max="-10" value="-26" />
+            </div>
+          </div>
+          <div class="field" style="margin-top:8px;">
+            <label for="run_bgm_file">Or Upload Custom Track</label>
+            <input id="run_bgm_file" type="file" accept="audio/*" />
+          </div>
+        </details>
+
+        <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" style="flex:1;" onclick="createRun(true)">Create &amp; Auto-Run</button>
+            <button type="button" class="btn btn-dark" onclick="createRun(false)">Create Only</button>
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;margin:0;font-weight:500;">
+            <input id="run_force" type="checkbox" /> Bypass channel daily limit
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Channel Runs</h3>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="loadRuns()">Refresh</button>
+        </div>
+        <ul id="runsList" class="item-list" role="list"></ul>
+      </div>
+    </aside>
+
+    <!-- RIGHT WORKSPACE: Active Run Inspector -->
+    <div class="card">
+      <div id="runEmptyState" class="empty-state">
+        <h3>No Video Run Selected</h3>
+        <p>Create a new run on the left or pick an existing run from Channel Runs.</p>
+      </div>
+
+      <div id="runWorkspace" class="hidden">
+        <div class="card-header" style="align-items:flex-start;flex-wrap:wrap;">
+          <div>
+            <h2 id="activeRunTitle">—</h2>
+            <p id="activeRunMeta" class="muted-text">—</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span id="activeRunStatus" class="status-pill">—</span>
+            <button id="runAutoBtn" type="button" class="btn btn-primary btn-sm step-run-btn" onclick="triggerStep('auto')">Run Full Auto</button>
+          </div>
+        </div>
+
+        <div id="runErrorBox" class="alert-bad hidden" role="alert"></div>
+
+        <div id="runTokenKpis" class="kpi-grid hidden"></div>
+
+        <!-- 4-Step Pipeline Stepper -->
+        <div class="stepper" aria-label="Production pipeline stages">
+          <div id="stepCard1" class="step-card">
+            <div>
+              <div class="step-num"><span>Step 1</span><span id="stepState1">Pending</span></div>
+              <div class="step-title">Phase 1 &amp; Gate 1</div>
+            </div>
+            <div class="step-actions">
+              <button type="button" class="btn btn-dark btn-sm step-run-btn" onclick="triggerStep('phase1')">Run Phase 1</button>
+              <button id="gate1ApproveBtn" type="button" class="btn btn-ok btn-sm" onclick="approveGate(1)" disabled>Approve</button>
+            </div>
+          </div>
+
+          <div id="stepCard2" class="step-card">
+            <div>
+              <div class="step-num"><span>Step 2</span><span id="stepState2">Pending</span></div>
+              <div class="step-title">Script &amp; 1.15x Voice</div>
+            </div>
+            <div class="step-actions">
+              <button type="button" class="btn btn-dark btn-sm step-run-btn" onclick="triggerStep('prepare')">Run Prepare</button>
+            </div>
+          </div>
+
+          <div id="stepCard3" class="step-card">
+            <div>
+              <div class="step-num"><span>Step 3</span><span id="stepState3">Pending</span></div>
+              <div class="step-title">Beats &amp; Gate 2</div>
+            </div>
+            <div class="step-actions">
+              <button type="button" class="btn btn-dark btn-sm step-run-btn" onclick="triggerStep('beats')">Plan Beats</button>
+              <button id="gate2ApproveBtn" type="button" class="btn btn-ok btn-sm" onclick="approveGate(2)" disabled>Approve</button>
+            </div>
+          </div>
+
+          <div id="stepCard4" class="step-card">
+            <div>
+              <div class="step-num"><span>Step 4</span><span id="stepState4">Pending</span></div>
+              <div class="step-title">Render MP4 &amp; QA</div>
+            </div>
+            <div class="step-actions">
+              <button type="button" class="btn btn-primary btn-sm step-run-btn" onclick="triggerStep('render')">Render MP4</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Per-Video BGM Controls -->
+        <div class="bgm-bar" aria-label="Background music for active video">
+          <div class="bgm-grow">
+            <label for="active_bgm_id">Background Music (<span id="activeBgmBadge">None</span>)</label>
+            <select id="active_bgm_id"></select>
+          </div>
+          <div class="bgm-db">
+            <label for="active_bgm_db">Level (dB)</label>
+            <input id="active_bgm_db" type="number" step="1" min="-42" max="-10" value="-26" />
+          </div>
+          <div class="bgm-file">
+            <label for="active_bgm_path_local">Or Local Path</label>
+            <input id="active_bgm_path_local" placeholder="/path/to/music.mp3" />
+          </div>
+          <div class="bgm-file">
+            <label for="active_bgm_file">Or Custom Track</label>
+            <input id="active_bgm_file" type="file" accept="audio/*" />
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="auditionBgm('active_bgm_id', 'activeBgmPlayer')">Preview</button>
+          <button type="button" class="btn btn-dark btn-sm" onclick="saveActiveBgm()">Save BGM</button>
+          <button id="removeBgmBtn" type="button" class="btn btn-ghost btn-sm" onclick="removeActiveBgm()">Remove BGM</button>
+          <audio id="activeBgmPlayer" controls class="hidden" style="height:32px;width:100%;"></audio>
+        </div>
+
+        <!-- Run Inspector Subtabs -->
+        <div class="subtabs" role="tablist" aria-label="Run artifacts">
+          <button id="sub-output" class="subtab-btn" role="tab" aria-selected="true" aria-controls="view-output" onclick="switchSubTab('output')">Output &amp; QA</button>
+          <button id="sub-phase1" class="subtab-btn" role="tab" aria-selected="false" aria-controls="view-phase1" onclick="switchSubTab('phase1')">Packaging &amp; Gate 1</button>
+          <button id="sub-script" class="subtab-btn" role="tab" aria-selected="false" aria-controls="view-script" onclick="switchSubTab('script')">Script &amp; Sources</button>
+          <button id="sub-beats" class="subtab-btn" role="tab" aria-selected="false" aria-controls="view-beats" onclick="switchSubTab('beats')">Beats Timeline</button>
+          <button id="sub-log" class="subtab-btn" role="tab" aria-selected="false" aria-controls="view-log" onclick="switchSubTab('log')">Execution Log</button>
+        </div>
+
+        <!-- Subtab 1: Output & QA -->
+        <div id="view-output" role="tabpanel" aria-labelledby="sub-output">
+          <div id="outputEmpty" class="empty-state">
+            <h3>No Rendered Video Yet</h3>
+            <p>Run the pipeline steps above or click <strong>Run Full Auto</strong> to generate audio, beats, and MP4 output.</p>
+          </div>
+          <div id="outputContent" class="media-grid hidden">
+            <div class="media-box">
+              <div class="card-header" style="margin-bottom:8px;">
+                <h3>Final Video &amp; Narration</h3>
+                <a id="downloadVideoLink" class="btn btn-ghost btn-sm hidden" download>Download MP4</a>
+              </div>
+              <div id="outputSelector" class="output-pills hidden" role="group" aria-label="Rendered video outputs"></div>
+              <video id="runVideo" controls class="video-stage hidden"></video>
+              <div id="narrationWrap" class="hidden" style="margin-top:12px;">
+                <label for="runAudio">Mastered Voiceover (-14 LUFS)</label>
+                <audio id="runAudio" controls style="width:100%;"></audio>
+              </div>
+            </div>
+            <div class="media-box">
+              <div class="card-header" style="margin-bottom:8px;">
+                <h3>QA Contact Sheet</h3>
+                <span id="qaPassPill" class="status-pill hidden">—</span>
+              </div>
+              <button id="qaOpenBtn" type="button" class="qa-thumb-btn hidden" onclick="openQaModal()" aria-label="Open full-size QA contact sheet">
+                <img id="runQaImg" class="qa-thumb-img" alt="Video frame contact sheet" />
+              </button>
+              <p id="qaHintText" class="muted-text hidden">Click image to inspect frames at full size.</p>
+              <div id="qaIssuesBox" class="hidden" style="margin-top:10px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtab 2: Packaging & Gate 1 -->
+        <div id="view-phase1" role="tabpanel" aria-labelledby="sub-phase1" class="hidden">
+          <div id="phase1Empty" class="empty-state">
+            <h3>Phase 1 Not Run Yet</h3>
+            <p>Click <strong>Run Phase 1</strong> to generate 5 titles, thumbnail brief, policy check, and reach forecast.</p>
+          </div>
+          <div id="phase1Content" class="hidden">
+            <h3>Pick Title &amp; Approve Gate 1</h3>
+            <div id="phase1Titles" class="title-pick-list"></div>
+            <div class="field-row-2" style="margin-top:14px;">
+              <div class="media-box">
+                <h3>Thumbnail Brief</h3>
+                <p id="phase1Thumb" class="muted-text" style="color:var(--ink);"></p>
+                <h3 style="margin-top:12px;">Story Arc</h3>
+                <ul id="phase1Arc" style="margin:6px 0 0;padding-left:18px;font-size:13px;"></ul>
+              </div>
+              <div class="media-box">
+                <h3>Policy &amp; Performance Forecast</h3>
+                <div id="phase1Risks" class="risk-grid"></div>
+                <p id="phase1Forecast" class="muted-text" style="color:var(--ink);margin-top:8px;"></p>
+              </div>
+            </div>
+            <details>
+              <summary>View raw phase1.json</summary>
+              <pre id="runPhase1Raw" style="margin-top:8px;">—</pre>
+            </details>
+          </div>
+        </div>
+
+        <!-- Subtab 3: Script & Sources -->
+        <div id="view-script" role="tabpanel" aria-labelledby="sub-script" class="hidden">
+          <div class="field-row-2">
+            <div>
+              <div class="card-header" style="margin-bottom:8px;">
+                <h3>Spoken Narration Script</h3>
+                <span id="scriptStats" class="status-pill">0 words</span>
+              </div>
+              <div id="runScript" class="script-box">No script generated yet.</div>
+            </div>
+            <div>
+              <div class="card-header" style="margin-bottom:8px;">
+                <h3>Verified Sources (SOURCES.md)</h3>
+              </div>
+              <div id="runSources" class="script-box" style="font-size:13px;">No sources recorded yet.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtab 4: Beats Timeline -->
+        <div id="view-beats" role="tabpanel" aria-labelledby="sub-beats" class="hidden">
+          <div id="beatsEmpty" class="empty-state">
+            <h3>Beats Plan Not Generated</h3>
+            <p>Run Step 2 (Script &amp; Voice) and Step 3 (Plan Beats) to view the 2–4s visual timeline.</p>
+          </div>
+          <div id="beatsContent" class="hidden">
+            <div style="overflow-x:auto;">
+              <table>
+                <thead>
+                  <tr><th>#</th><th>Window</th><th>Visual Mode</th><th>Visual / B-Roll Spec</th><th>Spoken Line</th></tr>
+                </thead>
+                <tbody id="beatsTableBody"></tbody>
+              </table>
+            </div>
+            <details>
+              <summary>View raw beats.json</summary>
+              <pre id="runBeatsRaw" style="margin-top:8px;">—</pre>
+            </details>
+          </div>
+        </div>
+
+        <!-- Subtab 5: Execution Log -->
+        <div id="view-log" role="tabpanel" aria-labelledby="sub-log" class="hidden">
+          <pre id="runLog">No log output yet.</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: CHANNELS & LIMITS -->
+  <section id="panel-channels" role="tabpanel" aria-labelledby="nav-channels" class="workspace-grid hidden">
+    <aside class="rail" aria-label="Configured channels">
+      <div class="card">
+        <div class="card-header">
+          <h2>Channels</h2>
+          <button type="button" class="btn btn-primary btn-sm" onclick="newChannelForm()">+ New</button>
+        </div>
+        <ul id="channelList" class="item-list" role="list"></ul>
+      </div>
+    </aside>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 id="channelFormTitle">Create New Channel</h2>
+      </div>
+      <form id="channelForm" onsubmit="saveChannel(event)">
+        <fieldset class="fieldset">
+          <legend>1. Identity &amp; Audience</legend>
+          <div class="field-row">
+            <div class="field"><label for="ch_name">Channel Name</label><input id="ch_name" required placeholder="e.g. AI Breakdown" /></div>
+            <div class="field"><label for="ch_slug">Slug (optional)</label><input id="ch_slug" placeholder="auto-generated" /></div>
+            <div class="field"><label for="ch_lang">Language</label><input id="ch_lang" value="en" /></div>
+          </div>
+          <div class="field-row-2">
+            <div class="field"><label for="ch_niche">Niche</label><input id="ch_niche" required placeholder="e.g. AI Engineering &amp; Tech Stories" /></div>
+            <div class="field"><label for="ch_audience">Target Audience</label><input id="ch_audience" required placeholder="e.g. Students &amp; engineers" /></div>
+          </div>
+        </fieldset>
+
+        <fieldset class="fieldset">
+          <legend>2. Visual Style &amp; Humor Tone</legend>
+          <div class="field-row">
+            <div class="field"><label for="ch_mode">Work Mode</label><select id="ch_mode"></select></div>
+            <div class="field"><label for="ch_ratio">Default Ratio</label><select id="ch_ratio"></select></div>
+            <div class="field"><label for="ch_stickman">Stickman Style</label><select id="ch_stickman"></select></div>
+          </div>
+          <div class="field-row-2">
+            <div class="field"><label for="ch_humor">Humor &amp; Tone Style</label><select id="ch_humor"></select></div>
+            <div class="field"><label for="ch_humor_notes">Humor Guidance Notes</label><input id="ch_humor_notes" placeholder="Gen-Z dry irony, relatable analogies..." /></div>
+          </div>
+          <div class="field">
+            <label for="ch_recipe">Visual Design Recipe</label>
+            <select id="ch_recipe" onchange="renderStylePreviews()"></select>
+            <div id="stylePreviews" class="preview-strip"></div>
+          </div>
+        </fieldset>
+
+        <fieldset class="fieldset">
+          <legend>3. Narration Voice</legend>
+          <div class="field-row">
+            <div class="field"><label for="ch_vprov">Voice Provider</label><select id="ch_vprov" onchange="populateVoices()"></select></div>
+            <div class="field"><label for="ch_vid">Voice ID</label><select id="ch_vid"></select></div>
+            <div class="field"><label for="ch_speed">Speech Speed (1.15x default)</label><input id="ch_speed" type="number" step="0.01" value="1.15" /></div>
+          </div>
+          <div style="display:flex;gap:12px;align-items:center;margin-top:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="auditionVoice()">Audition Voice Sample</button>
+            <audio id="voicePlayer" controls class="hidden" style="height:34px;"></audio>
+          </div>
+        </fieldset>
+
+        <fieldset class="fieldset">
+          <legend>4. Baseline, Parallel Limits &amp; Guardrails</legend>
+          <div class="field-row">
+            <div class="field"><label for="ch_views">Baseline Avg Views</label><input id="ch_views" type="number" value="0" /></div>
+            <div class="field"><label for="ch_ctr">Baseline CTR (%)</label><input id="ch_ctr" type="number" step="0.1" value="0" /></div>
+            <div class="field"><label for="ch_avd">Baseline AVD (%)</label><input id="ch_avd" type="number" step="0.1" value="0" /></div>
+            <div class="field"><label for="ch_traffic">Primary Traffic</label><input id="ch_traffic" value="Browse / Shorts Feed" /></div>
+          </div>
+          <div class="field-row">
+            <div class="field"><label for="ch_max_runs">Max Daily Runs</label><input id="ch_max_runs" type="number" value="5" /></div>
+            <div class="field"><label for="ch_max_workers">Max Parallel Workers</label><input id="ch_max_workers" type="number" value="4" /></div>
+            <div class="field"><label for="ch_budget">Budget Cap / Run ($)</label><input id="ch_budget" type="number" step="0.25" value="2.0" /></div>
+          </div>
+          <div class="field-row-2">
+            <div class="field"><label for="ch_banned">Banned Topics (comma-separated)</label><input id="ch_banned" placeholder="politics, gambling" /></div>
+            <div class="field"><label for="ch_notes">Guardrail Notes</label><input id="ch_notes" placeholder="Keep 2-3s beat turnover..." /></div>
+          </div>
+        </fieldset>
+
+        <button type="submit" class="btn btn-dark">Save Channel Workspace</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- TAB 3: ANALYTICS & EVAL -->
+  <section id="panel-eval" role="tabpanel" aria-labelledby="nav-eval" class="workspace-grid hidden">
+    <aside class="rail">
+      <div class="card">
+        <div class="card-header"><h2>Log Studio Outcome</h2></div>
+        <div class="field">
+          <label for="eval_channel">Channel</label>
+          <select id="eval_channel" onchange="loadEval()"></select>
+        </div>
+        <div class="field">
+          <label for="eval_title">Video Title</label>
+          <input id="eval_title" placeholder="Published video title" />
+        </div>
+        <div class="field-row-2">
+          <div class="field">
+            <label for="eval_pred">Predicted Winner?</label>
+            <select id="eval_pred"><option value="true">Winner (True)</option><option value="false">Baseline (False)</option></select>
+          </div>
+          <div class="field">
+            <label for="eval_act">Actual Winner?</label>
+            <select id="eval_act"><option value="true">Winner (True)</option><option value="false">Underperformed (False)</option></select>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="eval_views">Views</label><input id="eval_views" type="number" value="0" /></div>
+          <div class="field"><label for="eval_ctr">CTR (%)</label><input id="eval_ctr" type="number" step="0.1" value="0" /></div>
+          <div class="field"><label for="eval_avd">AVD (%)</label><input id="eval_avd" type="number" step="0.1" value="0" /></div>
+        </div>
+        <div class="field">
+          <label for="eval_notes">Notes</label>
+          <input id="eval_notes" placeholder="e.g. Strong 30s hook" />
+        </div>
+        <button type="button" class="btn btn-primary" style="width:100%;margin-top:8px;" onclick="addEvalRow()">Record &amp; Recompute</button>
+      </div>
+    </aside>
+
+    <div class="card">
+      <div class="card-header"><h2>Prediction Precision, Recall &amp; Calibration</h2></div>
+      <div id="evalKpis" class="kpi-grid"></div>
+      <div id="evalWarnings" class="muted-text" style="color:var(--warn);margin-bottom:10px;"></div>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead><tr><th>Run ID</th><th>Title</th><th>Predicted</th><th>Actual</th><th>Views</th><th>CTR</th><th>AVD</th><th>Notes</th></tr></thead>
+          <tbody id="evalTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog id="qaDialog" aria-label="Full size QA contact sheet">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+    <strong>QA Frame Contact Sheet</strong>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('qaDialog').close()">Close</button>
+  </div>
+  <img id="qaDialogImg" style="max-width:86vw;max-height:80vh;display:block;border-radius:6px;" alt="Full-size QA contact sheet" />
+</dialog>
+
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+<script>
+let OPTIONS = {};
+let CHANNELS = [];
+let EDITING_SLUG = null;
+let ACTIVE_RUN = null;
+let ACTIVE_RUN_SLUG = null;
+let ACTIVE_RUN_BGM = {};
+let ACTIVE_OUTPUTS = [];
+let ACTIVE_OUTPUT_UPDATED_AT = '';
+let SELECTED_OUTPUT_URL = null;
+let ACTIVE_SUBTAB = 'output';
+let POLL_TIMER = null;
+let POLL_FAILURES = 0;
+let POLL_IN_FLIGHT = false;
+let WAS_POLL_RUNNING = false;
+let TOAST_TIMER = null;
+
+const DEFAULT_HUMOR_NOTES =
+  'Sharp Gen-Z dry irony, self-aware dev/student analogies, fast deadpan punchlines, ' +
+  'and relatable exaggerations — zero forced corporate slang.';
+
+const VOICE_FALLBACKS = {
+  kokoro: ['af_heart', 'am_michael', 'af_bella', 'am_adam', 'bf_emma', 'bm_george'],
+  gemini: ['Kore', 'Puck', 'Charon', 'Aoede', 'Fenrir', 'Leda', 'Orus', 'Zephyr'],
+  edge: ['en-US-AndrewMultilingualNeural', 'en-US-AvaMultilingualNeural'],
+  openai: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer'],
+  elevenlabs: [
+    ['21m00Tcm4TlvDq8ikWAM', 'Rachel (21m00Tcm4TlvDq8ikWAM)'],
+    ['pNInz6obpgDQGcFmaJgB', 'Adam (pNInz6obpgDQGcFmaJgB)'],
+    ['EXAVITQu4vr4xnSDxMaL', 'Bella (EXAVITQu4vr4xnSDxMaL)'],
+    ['ErXwobaYiN019PkySvjV', 'Antoni (ErXwobaYiN019PkySvjV)'],
+    ['TxGEqnHWrfWFTfGW9XjX', 'Josh (TxGEqnHWrfWFTfGW9XjX)'],
+  ],
+  auto: [
+    ['af_heart', 'af_heart (Kokoro)'],
+    ['Kore', 'Kore (Gemini)'],
+    ['en-US-AndrewMultilingualNeural', 'Andrew (Edge)'],
+    ['alloy', 'alloy (OpenAI)'],
+    ['21m00Tcm4TlvDq8ikWAM', 'Rachel (ElevenLabs)'],
+  ],
+};
+
+function esc(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeInt(val, fallback) {
+  const n = parseInt(String(val ?? '').trim(), 10);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function safeFloat(val, fallback) {
+  const n = parseFloat(String(val ?? '').trim());
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function formatApiError(rawText, status) {
+  const fallback = rawText || `Request failed (${status || 'error'})`;
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return fallback;
+  }
+  const detail = parsed && parsed.detail !== undefined ? parsed.detail : parsed;
+  if (typeof detail === 'string') return detail || fallback;
+  if (Array.isArray(detail)) {
+    const msgs = detail.map(item => {
+      if (typeof item === 'string') return item;
+      if (item && typeof item === 'object') {
+        const loc = Array.isArray(item.loc)
+          ? item.loc.filter(p => p !== 'body').join('.')
+          : (item.loc ? String(item.loc) : '');
+        const msg = item.msg || item.message || JSON.stringify(item);
+        return loc ? `${loc}: ${msg}` : msg;
+      }
+      return String(item);
+    }).filter(Boolean);
+    return msgs.length ? msgs.join('; ') : fallback;
+  }
+  if (detail && typeof detail === 'object') {
+    return detail.message || detail.msg || JSON.stringify(detail);
+  }
+  return String(detail ?? fallback);
+}
+
+function stopPolling() {
+  if (POLL_TIMER !== null) {
+    clearInterval(POLL_TIMER);
+    POLL_TIMER = null;
+  }
+  POLL_IN_FLIGHT = false;
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(TOAST_TIMER);
+  TOAST_TIMER = setTimeout(() => el.classList.add('hidden'), 3200);
+}
+
+function switchTab(name) {
+  const names = ['studio', 'channels', 'eval'];
+  for (const t of names) {
+    const active = t === name;
+    document.getElementById('panel-' + t).classList.toggle('hidden', !active);
+    const btn = document.getElementById('nav-' + t);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    btn.tabIndex = active ? 0 : -1;
+  }
+  if (name === 'studio') loadRuns().catch(err => toast(err.message));
+  if (name === 'eval') loadEval().catch(err => toast(err.message));
+}
+
+function switchSubTab(name) {
+  ACTIVE_SUBTAB = name;
+  const subs = ['output', 'phase1', 'script', 'beats', 'log'];
+  for (const s of subs) {
+    const active = s === name;
+    document.getElementById('view-' + s).classList.toggle('hidden', !active);
+    const btn = document.getElementById('sub-' + s);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  }
+}
+
+document.querySelectorAll('[role="tablist"]').forEach(tablist => {
+  tablist.addEventListener('keydown', e => {
+    const tabs = Array.from(tablist.querySelectorAll('[role="tab"]'));
+    const idx = tabs.indexOf(document.activeElement);
+    if (idx === -1) return;
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+    if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+    if (next !== -1) {
+      e.preventDefault();
+      tabs[next].focus();
+      tabs[next].click();
+    }
+  });
+});
+
+document.getElementById('channelList').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-slug]');
+  if (!btn) return;
+  editChannel(btn.dataset.slug, true);
+});
+
+document.getElementById('runsList').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-run-id]');
+  if (!btn) return;
+  selectRun(btn.dataset.slug, btn.dataset.runId).catch(err => toast(err.message));
+});
+
+document.getElementById('phase1Titles').addEventListener('click', e => {
+  const btn = e.target.closest('.title-pick-btn');
+  if (!btn || btn.disabled) return;
+  approveGate(1, btn.dataset.title ?? '');
+});
+
+document.getElementById('outputSelector').addEventListener('click', e => {
+  const btn = e.target.closest('.output-pill');
+  if (!btn || !btn.dataset.url) return;
+  applySelectedOutput(btn.dataset.url, ACTIVE_OUTPUT_UPDATED_AT);
+});
+
+async function api(url, opts) {
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    const raw = await res.text();
+    throw new Error(formatApiError(raw, res.status));
+  }
+  return res.json();
+}
+
+function fillSelect(id, items) {
+  const el = document.getElementById(id);
+  el.innerHTML = items.map(([v, lbl]) => `<option value="${esc(v)}">${esc(lbl)}</option>`).join('');
+}
+
+function applyChannelFormDefaults() {
+  const setValOrFirst = (id, preferred) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.value = preferred;
+    if (!el.value && el.options.length) el.selectedIndex = 0;
+  };
+  setValOrFirst('ch_mode', 'headless');
+  setValOrFirst('ch_ratio', '9:16');
+  setValOrFirst('ch_stickman', 'B6');
+  setValOrFirst('ch_humor', 'genz_wit');
+  document.getElementById('ch_humor_notes').value = OPTIONS.default_humor_notes || DEFAULT_HUMOR_NOTES;
+  setValOrFirst('ch_recipe', 'd01_braun_swiss_orange');
+  setValOrFirst('ch_vprov', 'kokoro');
+  document.getElementById('ch_speed').value = '1.15';
+  populateVoices('af_heart');
+  renderStylePreviews();
+}
+
+async function init() {
+  try {
+    OPTIONS = await api('/api/options');
+  } catch (err) {
+    toast('Failed to load options: ' + err.message);
+    return;
+  }
+
+  const omni = OPTIONS.omniroute || {};
+  const pill = document.getElementById('omniStatus');
+  if (omni.ok) {
+    pill.textContent = `● OmniRoute OK (${omni.total_models} models)`;
+    pill.className = 'status-pill ok';
+  } else {
+    pill.textContent = '▲ OmniRoute Offline';
+    pill.className = 'status-pill bad';
+  }
+
+  fillSelect('ch_mode', (OPTIONS.modes || ['head', 'headless', 'hybrid']).map(m => [m, m]));
+  fillSelect('ch_ratio', (OPTIONS.ratios || ['16:9', '9:16', 'both']).map(r => [r, r]));
+  fillSelect('ch_stickman', (OPTIONS.stickman_styles || []).map(s => [s.id, `${s.id} — ${s.name}`]));
+  fillSelect('ch_humor', (OPTIONS.humor_profiles || []).map(h => [h.id, h.name]));
+  fillSelect('run_humor', [['', 'Channel Default'], ...(OPTIONS.humor_profiles || []).map(h => [h.id, h.id])]);
+  const bgmOpts = [['', 'None (Voice + SFX only)'], ...(OPTIONS.bgm_tracks || []).map(b => [b.id, `[${b.category}] ${b.title}`])];
+  fillSelect('run_bgm_id', bgmOpts);
+  fillSelect('active_bgm_id', bgmOpts);
+  fillSelect('ch_recipe', (OPTIONS.design_recipes || []).map(r => [r.id, `${r.id} (${r.name})`]));
+  fillSelect('ch_vprov', (OPTIONS.tts_providers || ['auto', 'kokoro', 'gemini', 'elevenlabs', 'openai', 'edge']).map(p => [p, p]));
+  applyChannelFormDefaults();
+
+  await loadChannels();
+  if (CHANNELS.length > 0) {
+    editChannel(CHANNELS[0].slug, false);
+    await loadRuns(true);
+  } else {
+    await loadRuns(false);
+  }
+}
+
+function populateVoices(selectedVoice = '') {
+  const prov = document.getElementById('ch_vprov').value;
+  const fromOpt = OPTIONS.voices && Array.isArray(OPTIONS.voices[prov]) && OPTIONS.voices[prov].length
+    ? OPTIONS.voices[prov]
+    : null;
+  const rawList = fromOpt || VOICE_FALLBACKS[prov] || ['af_heart', 'Kore', 'alloy'];
+  const items = rawList.map(v => Array.isArray(v) ? v : [v, v]);
+  if (selectedVoice && !items.some(([v]) => v === selectedVoice)) {
+    items.unshift([selectedVoice, selectedVoice]);
+  }
+  fillSelect('ch_vid', items);
+  if (selectedVoice) document.getElementById('ch_vid').value = selectedVoice;
+}
+
+function renderStylePreviews() {
+  const rid = document.getElementById('ch_recipe').value;
+  const urls = (OPTIONS.style_previews && OPTIONS.style_previews[rid]) || [];
+  document.getElementById('stylePreviews').innerHTML = urls.slice(0, 6).map(u => `<img src="${esc(u)}" alt="${esc(rid)} preview" />`).join('');
+}
+
+async function loadChannels() {
+  const data = await api('/api/channels');
+  CHANNELS = data.channels || [];
+  const listEl = document.getElementById('channelList');
+  listEl.innerHTML = CHANNELS.length
+    ? CHANNELS.map(ch => {
+        const lim = ch.limits || {};
+        return `
+      <li>
+        <button type="button" class="list-btn" aria-current="${EDITING_SLUG === ch.slug ? 'true' : 'false'}" data-slug="${esc(ch.slug)}">
+          <div class="list-title">
+            <span>${esc(ch.name)}</span>
+            <span class="status-pill">${esc(ch.mode)}</span>
+          </div>
+          <div class="list-meta">${esc(ch.slug)} · ${esc(ch.default_ratio)} · ${esc((ch.tone && ch.tone.humor_style) || 'genz_wit')}</div>
+          <div class="list-meta">Today: ${esc(ch.runs_today ?? 0)}/${esc(lim.max_daily_runs ?? 5)} · Workers: ${esc(lim.max_concurrent_workers ?? 4)}</div>
+        </button>
+      </li>`;
+      }).join('')
+    : '<li class="empty-state"><p>No channels yet. Create your first channel on the right.</p></li>';
+
+  const curRunCh = document.getElementById('run_channel').value;
+  const curEvalCh = document.getElementById('eval_channel').value;
+  const opts = CHANNELS.map(c => [c.slug, `${c.name} (${c.mode} · ${c.default_ratio})`]);
+  fillSelect('run_channel', opts);
+  fillSelect('eval_channel', opts);
+  if (curRunCh && CHANNELS.some(c => c.slug === curRunCh)) document.getElementById('run_channel').value = curRunCh;
+  if (curEvalCh && CHANNELS.some(c => c.slug === curEvalCh)) document.getElementById('eval_channel').value = curEvalCh;
+  onRunChannelChange(false);
+}
+
+function onRunChannelChange(reload = true) {
+  const slug = document.getElementById('run_channel').value;
+  const ch = CHANNELS.find(c => c.slug === slug);
+  const metaEl = document.getElementById('runChannelMeta');
+  if (ch) {
+    const vs = ch.visual_style || {};
+    const vo = ch.voice || {};
+    const tn = ch.tone || {};
+    metaEl.textContent = `${vs.design_recipe || ''} · Stickman ${vs.stickman_style || ''} · ${vo.provider || ''}:${vo.voice_id || ''} · ${tn.humor_style || 'genz_wit'}`;
+  } else {
+    metaEl.textContent = '';
+  }
+  toggleHeadInputs();
+  if (reload) loadRuns(true).catch(err => toast(err.message));
+}
+
+function toggleHeadInputs() {
+  const slug = document.getElementById('run_channel').value;
+  const ch = CHANNELS.find(c => c.slug === slug);
+  const override = document.getElementById('run_mode').value;
+  const effective = override || (ch ? ch.mode : 'headless');
+  const needsCamera = effective === 'head' || effective === 'hybrid';
+  document.getElementById('headInputsBox').classList.toggle('hidden', !needsCamera);
+}
+
+function newChannelForm() {
+  EDITING_SLUG = null;
+  document.getElementById('channelFormTitle').textContent = 'Create New Channel';
+  document.getElementById('channelForm').reset();
+  document.getElementById('ch_slug').disabled = false;
+  applyChannelFormDefaults();
+  loadChannels().catch(err => toast(err.message));
+}
+
+function editChannel(slug, refreshList = true) {
+  const ch = CHANNELS.find(c => c.slug === slug);
+  if (!ch) return;
+  EDITING_SLUG = slug;
+  document.getElementById('channelFormTitle').textContent = `Channel Settings — ${ch.name}`;
+  document.getElementById('ch_name').value = ch.name;
+  document.getElementById('ch_slug').value = ch.slug;
+  document.getElementById('ch_slug').disabled = true;
+  document.getElementById('ch_lang').value = ch.language;
+  document.getElementById('ch_niche').value = ch.niche;
+  document.getElementById('ch_audience').value = ch.target_audience;
+  document.getElementById('ch_mode').value = ch.mode;
+  document.getElementById('ch_ratio').value = ch.default_ratio;
+  document.getElementById('ch_stickman').value = ch.visual_style.stickman_style;
+  document.getElementById('ch_humor').value = (ch.tone && ch.tone.humor_style) || 'genz_wit';
+  document.getElementById('ch_humor_notes').value = (ch.tone && ch.tone.humor_notes) || '';
+  document.getElementById('ch_recipe').value = ch.visual_style.design_recipe;
+  renderStylePreviews();
+  document.getElementById('ch_vprov').value = ch.voice.provider;
+  populateVoices(ch.voice.voice_id);
+  document.getElementById('ch_speed').value = ch.voice.speed;
+  document.getElementById('ch_views').value = ch.baseline.avg_views;
+  document.getElementById('ch_ctr').value = ch.baseline.ctr_pct;
+  document.getElementById('ch_avd').value = ch.baseline.avd_pct;
+  document.getElementById('ch_traffic').value = ch.baseline.primary_traffic;
+  document.getElementById('ch_max_runs').value = ch.limits.max_daily_runs;
+  document.getElementById('ch_max_workers').value = ch.limits.max_concurrent_workers;
+  document.getElementById('ch_budget').value = ch.limits.budget_usd_cap;
+  document.getElementById('ch_banned').value = (ch.guardrails.banned_topics || []).join(', ');
+  document.getElementById('ch_notes').value = ch.guardrails.notes || '';
+  if (refreshList) loadChannels().catch(err => toast(err.message));
+}
+
+async function saveChannel(e) {
+  e.preventDefault();
+  const payload = {
+    name: document.getElementById('ch_name').value,
+    slug: document.getElementById('ch_slug').value || null,
+    language: document.getElementById('ch_lang').value,
+    niche: document.getElementById('ch_niche').value,
+    target_audience: document.getElementById('ch_audience').value,
+    mode: document.getElementById('ch_mode').value,
+    default_ratio: document.getElementById('ch_ratio').value,
+    design_recipe: document.getElementById('ch_recipe').value,
+    stickman_style: document.getElementById('ch_stickman').value,
+    humor_style: document.getElementById('ch_humor').value,
+    humor_notes: document.getElementById('ch_humor_notes').value,
+    voice_provider: document.getElementById('ch_vprov').value,
+    voice_id: document.getElementById('ch_vid').value,
+    speed: safeFloat(document.getElementById('ch_speed').value, 1.15),
+    avg_views: safeInt(document.getElementById('ch_views').value, 0),
+    ctr_pct: safeFloat(document.getElementById('ch_ctr').value, 0),
+    avd_pct: safeFloat(document.getElementById('ch_avd').value, 0),
+    primary_traffic: document.getElementById('ch_traffic').value,
+    max_daily_runs: safeInt(document.getElementById('ch_max_runs').value, 5),
+    max_concurrent_workers: safeInt(document.getElementById('ch_max_workers').value, 4),
+    budget_usd_cap: safeFloat(document.getElementById('ch_budget').value, 2.0),
+    banned_topics: document.getElementById('ch_banned').value.split(',').map(s => s.trim()).filter(Boolean),
+    notes: document.getElementById('ch_notes').value,
+  };
+  try {
+    if (EDITING_SLUG) {
+      const updated = await api(`/api/channels/${encodeURIComponent(EDITING_SLUG)}`, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+      });
+      document.getElementById('channelFormTitle').textContent = `Channel Settings — ${updated.name || payload.name}`;
+      toast(`Saved channel ${EDITING_SLUG}`);
+      await loadChannels();
+    } else {
+      const created = await api('/api/channels', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload),
+      });
+      toast(`Created channel: ${created.slug}`);
+      EDITING_SLUG = null;
+      document.getElementById('channelForm').reset();
+      document.getElementById('ch_slug').disabled = false;
+      document.getElementById('channelFormTitle').textContent = 'Create New Channel';
+      applyChannelFormDefaults();
+      await loadChannels();
+    }
+  } catch (err) { toast(err.message); }
+}
+
+async function auditionVoice() {
+  try {
+    toast('Generating voice sample...');
+    const res = await fetch('/api/voice-preview', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        provider: document.getElementById('ch_vprov').value,
+        voice_id: document.getElementById('ch_vid').value,
+        speed: safeFloat(document.getElementById('ch_speed').value, 1.15),
+      }),
+    });
+    if (!res.ok) {
+      const raw = await res.text();
+      throw new Error(formatApiError(raw, res.status));
+    }
+    const blob = await res.blob();
+    const player = document.getElementById('voicePlayer');
+    if (player.dataset.blobUrl) URL.revokeObjectURL(player.dataset.blobUrl);
+    const objUrl = URL.createObjectURL(blob);
+    player.dataset.blobUrl = objUrl;
+    player.src = objUrl;
+    player.classList.remove('hidden');
+    player.play().catch(() => {});
+  } catch (err) { toast('Voice preview error: ' + err.message); }
+}
+
+function statusPillClass(status) {
+  const s = String(status || '');
+  if (s === 'completed') return 'status-pill ok';
+  if (s.startsWith('error:')) return 'status-pill bad';
+  if (s.startsWith('running:') || s.includes('waiting')) return 'status-pill warn';
+  return 'status-pill';
+}
+
+function clearActiveRunWorkspace() {
+  ACTIVE_RUN = null;
+  ACTIVE_RUN_SLUG = null;
+  ACTIVE_RUN_BGM = {};
+  ACTIVE_OUTPUTS = [];
+  ACTIVE_OUTPUT_UPDATED_AT = '';
+  SELECTED_OUTPUT_URL = null;
+  WAS_POLL_RUNNING = false;
+  stopPolling();
+  document.getElementById('runWorkspace').classList.add('hidden');
+  document.getElementById('runEmptyState').classList.remove('hidden');
+}
+
+async function loadRuns(autoSelectFirst = false) {
+  const slug = document.getElementById('run_channel').value;
+  if (!slug) {
+    document.getElementById('runsList').innerHTML = '<li class="empty-state"><p>No channels yet.</p></li>';
+    clearActiveRunWorkspace();
+    return;
+  }
+  const data = await api(`/api/runs/${encodeURIComponent(slug)}`);
+  const runs = data.runs || [];
+  document.getElementById('runsList').innerHTML = runs.length
+    ? runs.map(r => `
+      <li>
+        <button type="button" class="list-btn" aria-current="${ACTIVE_RUN === r.run_id && ACTIVE_RUN_SLUG === slug ? 'true' : 'false'}" data-slug="${esc(slug)}" data-run-id="${esc(r.run_id)}">
+          <div class="list-title">
+            <span>${esc(r.title)}</span>
+            <span class="${statusPillClass(r.status)}">${esc(r.status)}</span>
+          </div>
+          <div class="list-meta">${esc(r.mode)} · ${esc(r.ratio)} · ${esc(r.humor_style || 'genz_wit')}</div>
+        </button>
+      </li>`).join('')
+    : '<li class="empty-state"><p>No video runs yet.</p></li>';
+
+  if (runs.length === 0) {
+    clearActiveRunWorkspace();
+    return;
+  }
+
+  if (autoSelectFirst && !runs.some(r => r.run_id === ACTIVE_RUN && ACTIVE_RUN_SLUG === slug)) {
+    await selectRun(slug, runs[0].run_id);
+  }
+}
+
+async function createRun(autoStart = false) {
+  const slug = document.getElementById('run_channel').value;
+  const title = document.getElementById('run_title').value.trim();
+  if (!slug || !title) return toast('Select a channel and enter a video topic/title');
+  const fd = new FormData();
+  fd.append('channel_slug', slug);
+  fd.append('title', title);
+  fd.append('mode', document.getElementById('run_mode').value);
+  fd.append('ratio', document.getElementById('run_ratio').value);
+  fd.append('humor_style', document.getElementById('run_humor').value);
+  fd.append('bgm_id', document.getElementById('run_bgm_id').value);
+  fd.append('bgm_path_local', document.getElementById('run_bgm_path').value);
+  fd.append('bgm_volume_db', document.getElementById('run_bgm_db').value || '-26');
+  fd.append('force', document.getElementById('run_force').checked ? 'true' : 'false');
+  fd.append('video_path_local', document.getElementById('run_vid_path').value);
+  fd.append('audio_path_local', document.getElementById('run_aud_path').value);
+  const vf = document.getElementById('run_vid_file').files[0];
+  const af = document.getElementById('run_aud_file').files[0];
+  const bf = document.getElementById('run_bgm_file').files[0];
+  if (vf) fd.append('video_file', vf);
+  if (af) fd.append('audio_file', af);
+  if (bf) fd.append('bgm_file', bf);
+
+  try {
+    const run = await api('/api/runs', { method: 'POST', body: fd });
+    for (const id of ['run_title', 'run_vid_file', 'run_aud_file', 'run_bgm_file', 'run_vid_path', 'run_aud_path', 'run_bgm_path']) {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    }
+    toast(`Created run ${run.run_id}`);
+    ACTIVE_RUN = run.run_id;
+    ACTIVE_RUN_SLUG = slug;
+    await loadRuns(false);
+    await loadChannels();
+    await selectRun(slug, run.run_id);
+    if (autoStart) await triggerStep('auto');
+  } catch (err) { toast(err.message); }
+}
+
+async function selectRun(slug, runId, expectRunning = false) {
+  stopPolling();
+  ACTIVE_RUN = runId;
+  ACTIVE_RUN_SLUG = slug;
+  ACTIVE_RUN_BGM = {};
+  ACTIVE_OUTPUTS = [];
+  ACTIVE_OUTPUT_UPDATED_AT = '';
+  SELECTED_OUTPUT_URL = null;
+  POLL_FAILURES = 0;
+  WAS_POLL_RUNNING = Boolean(expectRunning);
+  await loadRuns(false);
+  const isRunning = await refreshActiveRun(slug, runId);
+  if (ACTIVE_RUN !== runId || ACTIVE_RUN_SLUG !== slug) return;
+  if (isRunning) {
+    WAS_POLL_RUNNING = true;
+    POLL_TIMER = setInterval(async () => {
+      if (ACTIVE_RUN !== runId || ACTIVE_RUN_SLUG !== slug) {
+        stopPolling();
+        return;
+      }
+      if (POLL_IN_FLIGHT) return;
+      POLL_IN_FLIGHT = true;
+      try {
+        const stillRunning = await refreshActiveRun(slug, runId);
+        POLL_FAILURES = 0;
+        if (!stillRunning) {
+          stopPolling();
+        }
+      } catch (err) {
+        POLL_FAILURES += 1;
+        console.warn(`Polling error (${POLL_FAILURES}/5):`, err);
+        if (POLL_FAILURES >= 5) {
+          stopPolling();
+          toast('Polling stopped after repeated errors: ' + err.message);
+        }
+      } finally {
+        POLL_IN_FLIGHT = false;
+      }
+    }, 2500);
+  }
+}
+
+function updateStepper(meta, data) {
+  const s = String(meta.status || '');
+  const isAutoError = s === 'error:auto_pipeline';
+  const isLiveRunning = Boolean(data.is_running);
+
+  const setStep = (num, state, label) => {
+    const card = document.getElementById('stepCard' + num);
+    card.className = 'step-card' + (state ? ' ' + state : '');
+    document.getElementById('stepState' + num).textContent = label;
+  };
+
+  // Step 1: Phase 1 & Gate 1
+  if (s === 'error:phase1' || (isAutoError && !meta.gate1_approved)) {
+    setStep(1, 'error', 'Error');
+  } else if (s === 'running:phase1' || s === 'running:auto_pipeline') {
+    setStep(1, 'active', 'Running');
+  } else if (meta.gate1_approved) {
+    setStep(1, 'done', 'Approved');
+  } else if (data.phase1) {
+    setStep(1, 'active', 'Gate 1');
+  } else {
+    setStep(1, '', 'Pending');
+  }
+
+  // Step 2: Script & 1.15x Voice
+  if (s === 'error:prepare' || (isAutoError && meta.gate1_approved && !data.narration_url)) {
+    setStep(2, 'error', 'Error');
+  } else if (s === 'running:prepare' || (isLiveRunning && s === 'gate1_approved')) {
+    setStep(2, 'active', 'Running');
+  } else if (data.narration_url) {
+    setStep(2, 'done', 'Ready');
+  } else {
+    setStep(2, '', 'Pending');
+  }
+
+  // Step 3: Beats & Gate 2
+  if (s === 'error:beats' || (isAutoError && meta.gate1_approved && Boolean(data.narration_url) && !meta.gate2_approved)) {
+    setStep(3, 'error', 'Error');
+  } else if (s === 'running:beats' || (isLiveRunning && s === 'audio_ready')) {
+    setStep(3, 'active', 'Running');
+  } else if (meta.gate2_approved) {
+    setStep(3, 'done', 'Approved');
+  } else if (data.beats) {
+    setStep(3, 'active', 'Gate 2');
+  } else {
+    setStep(3, '', 'Pending');
+  }
+
+  // Step 4: Render MP4 & QA
+  if (s === 'error:render' || (isAutoError && meta.gate1_approved && Boolean(data.narration_url) && meta.gate2_approved)) {
+    setStep(4, 'error', 'Error');
+  } else if (s === 'running:render' || (isLiveRunning && s === 'gate2_approved')) {
+    setStep(4, 'active', 'Rendering');
+  } else if (s === 'completed') {
+    setStep(4, 'done', 'Done');
+  } else {
+    setStep(4, '', 'Pending');
+  }
+}
+
+function renderPhase1(phase1, meta, isLiveRunning = false) {
+  const empty = document.getElementById('phase1Empty');
+  const box = document.getElementById('phase1Content');
+  if (!phase1) {
+    empty.classList.remove('hidden');
+    box.classList.add('hidden');
+    document.getElementById('phase1Titles').innerHTML = '';
+    return;
+  }
+  empty.classList.add('hidden');
+  box.classList.remove('hidden');
+  document.getElementById('runPhase1Raw').textContent = JSON.stringify(phase1, null, 2);
+
+  const titles = phase1.title_options || [];
+  document.getElementById('phase1Titles').innerHTML = titles.map(t => {
+    const isSel = meta.title === t;
+    return `<button type="button" class="title-pick-btn ${isSel ? 'selected' : ''}" data-title="${esc(t)}"${isLiveRunning ? ' disabled' : ''}>
+      <span>${esc(t)}</span>
+      <span class="status-pill ${isSel ? 'ok' : ''}">${isSel ? 'Selected' : 'Pick & Approve'}</span>
+    </button>`;
+  }).join('');
+
+  document.getElementById('phase1Thumb').textContent = phase1.thumbnail_brief || '—';
+  const arc = Array.isArray(phase1.story_arc_preview)
+    ? phase1.story_arc_preview
+    : Object.entries(phase1.story_arc_preview || {}).map(([k, v]) => `${k}: ${v}`);
+  document.getElementById('phase1Arc').innerHTML = arc.map(item => `<li>${esc(item)}</li>`).join('');
+
+  const pr = phase1.policy_risk || {};
+  document.getElementById('phase1Risks').innerHTML = [
+    ['Strike', pr.strike_risk || '—'],
+    ['Demonetization', pr.demonetization_risk || '—'],
+    ['Copyright', pr.copyright_risk || '—'],
+    ['AI Disclosure', String(pr.ai_synthetic_disclosure ?? '—')],
+  ].map(([k, v]) => {
+    const wide = String(v).length > 26 ? ' style="grid-column:1 / -1;"' : '';
+    return `<div class="risk-item"${wide}><div class="risk-k">${esc(k)}</div><div class="risk-v">${esc(v)}</div></div>`;
+  }).join('');
+
+  const fc = phase1.performance_forecast || {};
+  document.getElementById('phase1Forecast').textContent =
+    `Tier: ${fc.predicted_tier || fc.tier || '—'} · Fit: ${fc.distribution_fit || '—'} — ${fc.hook_advice || fc.primary_bottleneck || ''}`;
+}
+
+function renderBeats(beats) {
+  const empty = document.getElementById('beatsEmpty');
+  const box = document.getElementById('beatsContent');
+  if (!beats || !beats.length) {
+    empty.classList.remove('hidden');
+    box.classList.add('hidden');
+    return;
+  }
+  empty.classList.add('hidden');
+  box.classList.remove('hidden');
+  document.getElementById('runBeatsRaw').textContent = JSON.stringify(beats, null, 2);
+  document.getElementById('beatsTableBody').innerHTML = beats.map(b => {
+    const assetName = b.asset_path ? String(b.asset_path).split('/').pop() : '';
+    const spec = b.visual_spec
+      ? `${b.visual_spec.template || ''}${b.visual_spec.title ? ': ' + b.visual_spec.title : ''}`
+      : (b.broll_query || assetName || '—');
+    return `<tr>
+      <td><strong>#${esc(b.beat_id)}</strong></td>
+      <td style="font-family:var(--mono);white-space:nowrap;">${Number(b.start_s).toFixed(2)}–${Number(b.end_s).toFixed(2)}s</td>
+      <td><span class="status-pill">${esc(b.visual_mode)}</span></td>
+      <td>${esc(spec)}</td>
+      <td>${esc(b.spoken_line)}</td>
+    </tr>`;
+  }).join('');
+}
+
+function buildOutputItems(data) {
+  if (Array.isArray(data.outputs_detail) && data.outputs_detail.length) {
+    return data.outputs_detail.filter(o => o && o.url).map(o => ({
+      url: String(o.url),
+      name: String(o.name || String(o.url).split('/').pop() || 'output.mp4'),
+      kind: String(o.kind || 'final'),
+    }));
+  }
+  return (data.outputs || []).filter(Boolean).map(url => {
+    const u = String(url);
+    const name = u.split('/').pop() || 'output.mp4';
+    const lower = name.toLowerCase();
+    const kind = lower.startsWith('composite') ? 'composite' : (u.includes('/shorts/') || lower.includes('short')) ? 'short' : 'final';
+    return { url: u, name, kind };
+  });
+}
+
+function applySelectedOutput(url, updatedAt) {
+  const item = ACTIVE_OUTPUTS.find(o => o.url === url) || ACTIVE_OUTPUTS[0] || null;
+  const vidEl = document.getElementById('runVideo');
+  const dlLink = document.getElementById('downloadVideoLink');
+  const selBox = document.getElementById('outputSelector');
+
+  if (!item) {
+    SELECTED_OUTPUT_URL = null;
+    vidEl.removeAttribute('src');
+    vidEl.dataset.srcUrl = '';
+    vidEl.classList.add('hidden');
+    dlLink.removeAttribute('href');
+    dlLink.removeAttribute('download');
+    dlLink.classList.add('hidden');
+    selBox.innerHTML = '';
+    selBox.classList.add('hidden');
+    return;
+  }
+
+  SELECTED_OUTPUT_URL = item.url;
+  const vUrl = item.url + '?t=' + encodeURIComponent(updatedAt || '');
+  if (vidEl.dataset.srcUrl !== vUrl) {
+    vidEl.src = vUrl;
+    vidEl.dataset.srcUrl = vUrl;
+  }
+  vidEl.classList.remove('hidden');
+  dlLink.href = item.url;
+  dlLink.download = item.name;
+  dlLink.textContent = ACTIVE_OUTPUTS.length > 1 ? `Download ${item.name}` : 'Download MP4';
+  dlLink.classList.remove('hidden');
+
+  if (ACTIVE_OUTPUTS.length > 1) {
+    selBox.innerHTML = ACTIVE_OUTPUTS.map(o => {
+      const active = o.url === item.url;
+      const badge = o.kind && o.kind !== 'final' ? ` (${o.kind})` : '';
+      return `<button type="button" class="output-pill ${active ? 'active' : ''}" data-url="${esc(o.url)}" aria-pressed="${active ? 'true' : 'false'}">${esc(o.name)}${esc(badge)}</button>`;
+    }).join('');
+    selBox.classList.remove('hidden');
+  } else {
+    selBox.innerHTML = '';
+    selBox.classList.add('hidden');
+  }
+}
+
+async function refreshActiveRun(slug, runId) {
+  const data = await api(`/api/runs/${encodeURIComponent(slug)}/${encodeURIComponent(runId)}/status`);
+  if (ACTIVE_RUN !== runId || ACTIVE_RUN_SLUG !== slug) return false;
+
+  const m = data.meta || {};
+  const statusStr = String(m.status || '');
+  const isLiveRunning = Boolean(data.is_running);
+  const isRunning = isLiveRunning || statusStr.startsWith('running:');
+
+  document.getElementById('runEmptyState').classList.add('hidden');
+  document.getElementById('runWorkspace').classList.remove('hidden');
+  document.getElementById('activeRunTitle').textContent = m.title || '—';
+  document.getElementById('activeRunMeta').textContent =
+    `${m.run_id || runId} · ${m.mode || ''} · ${m.ratio || ''} · humor: ${m.humor_style || 'genz_wit'}`;
+  const stEl = document.getElementById('activeRunStatus');
+  stEl.textContent = statusStr || '—';
+  stEl.className = statusPillClass(statusStr);
+
+  // Visible error alert
+  const errBox = document.getElementById('runErrorBox');
+  const hasErr = Boolean(m.last_error) || statusStr.startsWith('error:');
+  if (hasErr) {
+    const errText = m.last_error ? String(m.last_error) : `Stage failed (${statusStr}). Check Execution Log for details.`;
+    errBox.innerHTML = `<strong>Run Error (${esc(statusStr || 'error')}):</strong> ${esc(errText)}`;
+    errBox.classList.remove('hidden');
+  } else {
+    errBox.innerHTML = '';
+    errBox.classList.add('hidden');
+  }
+
+  updateStepper(m, data);
+
+  // Pipeline action button guards
+  document.querySelectorAll('.step-run-btn').forEach(btn => {
+    btn.disabled = isLiveRunning;
+  });
+  document.getElementById('gate1ApproveBtn').disabled = !data.phase1 || isLiveRunning;
+  document.getElementById('gate2ApproveBtn').disabled = !(Array.isArray(data.beats) && data.beats.length > 0) || isLiveRunning;
+
+  // Token usage KPIs
+  const tokBox = document.getElementById('runTokenKpis');
+  const tu = m.token_usage;
+  if (tu && tu.total_tokens) {
+    tokBox.classList.remove('hidden');
+    tokBox.innerHTML = [
+      ['Prompt Tokens', tu.prompt_tokens],
+      ['Output Tokens', tu.completion_tokens],
+      ['Total Tokens', tu.total_tokens],
+      ['Est. Cost', '$' + Number(tu.est_usd || 0).toFixed(4)],
+      ...(m.total_elapsed_s ? [['Elapsed', m.total_elapsed_s + 's']] : []),
+    ].map(([l, v]) => `<div class="kpi"><div class="val">${esc(v)}</div><div class="lbl">${esc(l)}</div></div>`).join('');
+  } else {
+    tokBox.classList.add('hidden');
+  }
+
+  // Per-video BGM bar
+  const bi = data.bgm_info || {};
+  ACTIVE_RUN_BGM = {
+    bgm_id: bi.bgm_id || '',
+    bgm_path: bi.bgm_path || '',
+    bgm_name: bi.bgm_name || 'None',
+    bgm_url: bi.bgm_url || '',
+  };
+  document.getElementById('activeBgmBadge').textContent =
+    bi.bgm_name && bi.bgm_name !== 'None' ? `${bi.bgm_name} (${bi.bgm_volume_db} dB)` : 'None';
+  const activeBgmSel = document.getElementById('active_bgm_id');
+  if (document.activeElement !== activeBgmSel) {
+    const hasOption = bi.bgm_id && Array.from(activeBgmSel.options).some(o => o.value === bi.bgm_id);
+    activeBgmSel.value = (hasOption && bi.bgm_id !== 'uploaded') ? bi.bgm_id : '';
+  }
+  if (document.activeElement !== document.getElementById('active_bgm_db')) {
+    document.getElementById('active_bgm_db').value = bi.bgm_volume_db ?? -26;
+  }
+  document.getElementById('removeBgmBtn').disabled = !(bi.bgm_path || bi.bgm_id);
+
+  const activePlayer = document.getElementById('activeBgmPlayer');
+  if (bi.bgm_url) {
+    if (activePlayer.dataset.srcUrl !== bi.bgm_url) {
+      activePlayer.src = bi.bgm_url;
+      activePlayer.dataset.srcUrl = bi.bgm_url;
+    }
+    activePlayer.classList.remove('hidden');
+  } else {
+    activePlayer.pause();
+    activePlayer.removeAttribute('src');
+    activePlayer.dataset.srcUrl = '';
+    activePlayer.classList.add('hidden');
+  }
+
+  // Output & QA
+  ACTIVE_OUTPUTS = buildOutputItems(data);
+  ACTIVE_OUTPUT_UPDATED_AT = m.updated_at || '';
+  const hasOutput = Boolean(data.narration_url || ACTIVE_OUTPUTS.length || data.qa_url);
+  document.getElementById('outputEmpty').classList.toggle('hidden', hasOutput);
+  document.getElementById('outputContent').classList.toggle('hidden', !hasOutput);
+
+  if (ACTIVE_OUTPUTS.length) {
+    const preferred =
+      (SELECTED_OUTPUT_URL && ACTIVE_OUTPUTS.find(o => o.url === SELECTED_OUTPUT_URL)) ||
+      ACTIVE_OUTPUTS.find(o => o.kind !== 'composite') ||
+      (data.outputs && data.outputs[0] && ACTIVE_OUTPUTS.find(o => o.url === data.outputs[0])) ||
+      ACTIVE_OUTPUTS[0];
+    applySelectedOutput(preferred.url, ACTIVE_OUTPUT_UPDATED_AT);
+  } else {
+    applySelectedOutput(null, '');
+  }
+
+  const audEl = document.getElementById('runAudio');
+  const narrWrap = document.getElementById('narrationWrap');
+  if (data.narration_url) {
+    const aUrl = data.narration_url + '?t=' + encodeURIComponent(m.updated_at || '');
+    if (audEl.dataset.srcUrl !== aUrl) {
+      audEl.src = aUrl;
+      audEl.dataset.srcUrl = aUrl;
+    }
+    narrWrap.classList.remove('hidden');
+  } else {
+    audEl.pause();
+    audEl.removeAttribute('src');
+    audEl.dataset.srcUrl = '';
+    narrWrap.classList.add('hidden');
+  }
+
+  const qaBtn = document.getElementById('qaOpenBtn');
+  const qaHint = document.getElementById('qaHintText');
+  const qaImg = document.getElementById('runQaImg');
+  if (data.qa_url) {
+    const qUrl = data.qa_url + '?t=' + encodeURIComponent(m.updated_at || '');
+    if (qaImg.dataset.srcUrl !== qUrl) {
+      qaImg.src = qUrl;
+      qaImg.dataset.srcUrl = qUrl;
+      document.getElementById('qaDialogImg').src = qUrl;
+    }
+    qaBtn.classList.remove('hidden');
+    qaHint.classList.remove('hidden');
+  } else {
+    qaImg.removeAttribute('src');
+    qaImg.dataset.srcUrl = '';
+    document.getElementById('qaDialogImg').removeAttribute('src');
+    qaBtn.classList.add('hidden');
+    qaHint.classList.add('hidden');
+  }
+
+  const qaPill = document.getElementById('qaPassPill');
+  const qaIssues = document.getElementById('qaIssuesBox');
+  if (data.qa_report) {
+    qaPill.classList.remove('hidden');
+    qaPill.textContent = data.qa_report.passed ? 'QA Passed' : 'QA Issues';
+    qaPill.className = data.qa_report.passed ? 'status-pill ok' : 'status-pill warn';
+    const iss = data.qa_report.issues || [];
+    if (iss.length) {
+      qaIssues.classList.remove('hidden');
+      qaIssues.innerHTML = '<strong>Notes:</strong> ' + iss.map(esc).join(' · ');
+    } else {
+      qaIssues.classList.add('hidden');
+    }
+  } else {
+    qaPill.classList.add('hidden');
+    qaIssues.classList.add('hidden');
+  }
+
+  // Subtab contents
+  renderPhase1(data.phase1, m, isLiveRunning);
+  const scriptTxt = data.script || '';
+  document.getElementById('runScript').textContent = scriptTxt || 'No script generated yet.';
+  const wc = scriptTxt.trim() ? scriptTxt.trim().split(/\s+/).length : 0;
+  document.getElementById('scriptStats').textContent = `${wc} words`;
+  document.getElementById('runSources').textContent = data.sources || 'No sources recorded yet.';
+  renderBeats(data.beats);
+  document.getElementById('runLog').textContent = data.log || 'No log output yet.';
+
+  if (isRunning) {
+    WAS_POLL_RUNNING = true;
+  } else if (WAS_POLL_RUNNING) {
+    WAS_POLL_RUNNING = false;
+    stopPolling();
+    Promise.all([loadRuns(false), loadChannels()]).catch(() => {});
+  } else {
+    stopPolling();
+  }
+  return isRunning;
+}
+
+function openQaModal() {
+  document.getElementById('qaDialog').showModal();
+}
+
+async function auditionBgm(selectId, playerId) {
+  const trackId = document.getElementById(selectId).value;
+  let url = '';
+  if (trackId) {
+    url = `/api/bgm/${encodeURIComponent(trackId)}`;
+  } else if (selectId === 'active_bgm_id' && ACTIVE_RUN_BGM.bgm_url) {
+    url = ACTIVE_RUN_BGM.bgm_url;
+  } else {
+    return toast('Pick a BGM track first');
+  }
+  const player = document.getElementById(playerId);
+  if (player.dataset.srcUrl !== url) {
+    player.src = url;
+    player.dataset.srcUrl = url;
+  }
+  player.classList.remove('hidden');
+  player.play().catch(() => {});
+}
+
+async function saveActiveBgm() {
+  const slug = document.getElementById('run_channel').value;
+  if (!slug || !ACTIVE_RUN) return toast('Select a run first');
+  const selEl = document.getElementById('active_bgm_id');
+  const sel = selEl.value;
+  const localPath = (document.getElementById('active_bgm_path_local')?.value || '').trim();
+  const bf = document.getElementById('active_bgm_file').files[0];
+
+  const prevIsCustom = Boolean(
+    ACTIVE_RUN_BGM &&
+    ACTIVE_RUN_BGM.bgm_path &&
+    (
+      ACTIVE_RUN_BGM.bgm_id === 'uploaded' ||
+      !ACTIVE_RUN_BGM.bgm_id ||
+      !Array.from(selEl.options).some(o => o.value === ACTIVE_RUN_BGM.bgm_id)
+    )
+  );
+
+  let bgmIdToSend = sel || 'none';
+  if (bf || localPath) {
+    bgmIdToSend = '';
+  } else if (!sel && prevIsCustom) {
+    bgmIdToSend = '__keep__';
+  }
+
+  const fd = new FormData();
+  fd.append('bgm_id', bgmIdToSend);
+  fd.append('bgm_path_local', localPath);
+  fd.append('bgm_volume_db', document.getElementById('active_bgm_db').value || '-26');
+  if (bf) fd.append('bgm_file', bf);
+
+  try {
+    await api(`/api/runs/${encodeURIComponent(slug)}/${encodeURIComponent(ACTIVE_RUN)}/bgm`, { method: 'POST', body: fd });
+    toast('Saved background music for this video');
+    document.getElementById('active_bgm_file').value = '';
+    const lpEl = document.getElementById('active_bgm_path_local');
+    if (lpEl) lpEl.value = '';
+    await refreshActiveRun(slug, ACTIVE_RUN);
+  } catch (err) { toast(err.message); }
+}
+
+async function removeActiveBgm() {
+  const slug = document.getElementById('run_channel').value;
+  if (!slug || !ACTIVE_RUN) return toast('Select a run first');
+  const fd = new FormData();
+  fd.append('bgm_id', 'none');
+  fd.append('bgm_path_local', '');
+  fd.append('bgm_volume_db', document.getElementById('active_bgm_db').value || '-26');
+  try {
+    await api(`/api/runs/${encodeURIComponent(slug)}/${encodeURIComponent(ACTIVE_RUN)}/bgm`, { method: 'POST', body: fd });
+    toast('Removed background music');
+    document.getElementById('active_bgm_id').value = '';
+    document.getElementById('active_bgm_file').value = '';
+    const lpEl = document.getElementById('active_bgm_path_local');
+    if (lpEl) lpEl.value = '';
+    await refreshActiveRun(slug, ACTIVE_RUN);
+  } catch (err) { toast(err.message); }
+}
+
+async function triggerStep(step) {
+  const slug = document.getElementById('run_channel').value;
+  if (!slug || !ACTIVE_RUN) return toast('Select a run first');
+  try {
+    await api(`/api/runs/${encodeURIComponent(slug)}/${encodeURIComponent(ACTIVE_RUN)}/${encodeURIComponent(step)}`, { method: 'POST' });
+    toast(`Started ${step}`);
+    if (step === 'phase1') switchSubTab('phase1');
+    else if (step === 'prepare') switchSubTab('script');
+    else if (step === 'beats') switchSubTab('beats');
+    else if (step === 'render' || step === 'auto') switchSubTab('output');
+    await selectRun(slug, ACTIVE_RUN, true);
+  } catch (err) { toast(err.message); }
+}
+
+async function approveGate(num, selectedTitle = null) {
+  const slug = document.getElementById('run_channel').value;
+  if (!slug || !ACTIVE_RUN) return toast('Select a run first');
+  try {
+    await api(`/api/runs/${encodeURIComponent(slug)}/${encodeURIComponent(ACTIVE_RUN)}/gate${num}`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ approved: true, selected_title: selectedTitle }),
+    });
+    toast(selectedTitle ? `Selected title & approved Gate ${num}` : `Gate ${num} approved`);
+    await Promise.all([refreshActiveRun(slug, ACTIVE_RUN), loadRuns(false)]);
+  } catch (err) { toast(err.message); }
+}
+
+async function loadEval() {
+  const slug = document.getElementById('eval_channel').value;
+  const kpis = document.getElementById('evalKpis');
+  const warnEl = document.getElementById('evalWarnings');
+  const tbody = document.getElementById('evalTable');
+  if (!slug) {
+    kpis.innerHTML = '';
+    warnEl.textContent = '';
+    tbody.innerHTML = '<tr><td colspan="8" style="color:var(--muted);text-align:center;">Select a channel first.</td></tr>';
+    return;
+  }
+  try {
+    const data = await api(`/api/eval/${encodeURIComponent(slug)}`);
+    const m = data.metrics;
+    if (!m) {
+      kpis.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><p>No evaluation rows logged yet.</p></div>';
+      warnEl.textContent = '';
+    } else {
+      const pct = v => v == null ? 'N/A' : (v * 100).toFixed(1) + '%';
+      kpis.innerHTML = [
+        ['Total', m.total],
+        ['Accuracy', pct(m.accuracy)],
+        ['Precision', pct(m.precision)],
+        ['Recall', pct(m.recall)],
+        ['F1 Score', pct(m.f1)],
+        ['TP / FP / FN / TN', `${m.confusion.tp}/${m.confusion.fp}/${m.confusion.fn}/${m.confusion.tn}`],
+      ].map(([l, v]) => `<div class="kpi"><div class="val">${esc(v)}</div><div class="lbl">${esc(l)}</div></div>`).join('');
+      warnEl.textContent = (m.warnings || []).join(' • ');
+    }
+    tbody.innerHTML = (data.rows || []).length
+      ? data.rows.map(r =>
+          `<tr>
+            <td style="font-family:var(--mono);font-size:12px;">${esc(r.run_id || 'manual')}</td>
+            <td>${esc(r.title)}</td>
+            <td>${esc(r.predicted)}</td>
+            <td>${esc(r.actual)}</td>
+            <td>${esc(r.views)}</td>
+            <td>${esc(r.ctr_pct)}%</td>
+            <td>${esc(r.avd_pct)}%</td>
+            <td>${esc(r.notes || '')}</td>
+          </tr>`
+        ).join('')
+      : '<tr><td colspan="8" style="color:var(--muted);text-align:center;">No outcomes recorded yet.</td></tr>';
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function addEvalRow() {
+  const slug = document.getElementById('eval_channel').value;
+  if (!slug) return toast('Select a channel');
+  const title = document.getElementById('eval_title').value.trim();
+  if (!title) return toast('Enter a video title');
+  try {
+    await api(`/api/eval/${encodeURIComponent(slug)}`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        title,
+        predicted: document.getElementById('eval_pred').value === 'true',
+        actual: document.getElementById('eval_act').value === 'true',
+        views: safeInt(document.getElementById('eval_views').value, 0),
+        ctr_pct: safeFloat(document.getElementById('eval_ctr').value, 0),
+        avd_pct: safeFloat(document.getElementById('eval_avd').value, 0),
+        notes: document.getElementById('eval_notes').value.trim(),
+      }),
+    });
+    document.getElementById('eval_title').value = '';
+    document.getElementById('eval_notes').value = '';
+    toast('Logged outcome & updated metrics');
+    await loadEval();
+  } catch (err) { toast(err.message); }
+}
+
+init();
+</script>
+</body>
+</html>
