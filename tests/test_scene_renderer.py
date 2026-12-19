@@ -204,8 +204,10 @@ class TestBatchRenderingAndSettleOptimization(unittest.TestCase):
 
             mock_page.evaluate.side_effect = fake_eval
 
-            def fake_screenshot(path: str):
-                Path(path).write_bytes(b"PNG")
+            def fake_screenshot(path: str | None = None) -> bytes:
+                if path is not None:
+                    Path(path).write_bytes(b"PNG")
+                return b"PNG"
 
             mock_page.screenshot.side_effect = fake_screenshot
 
@@ -293,10 +295,13 @@ class TestBatchRenderingAndSettleOptimization(unittest.TestCase):
         self.assertEqual(enc_cmd[enc_cmd.index("-rc") + 1], "constqp")
         self.assertIn("-qp", enc_cmd)
         self.assertEqual(enc_cmd[enc_cmd.index("-qp") + 1], "18")
-        # VF should include hwupload_cuda for NVENC hardware encoding
+        self.assertIn("image2pipe", enc_cmd)
+        self.assertIn("pipe:0", enc_cmd)
+        # VF should NOT include hwupload_cuda; yuv420p handles NVENC input cleanly
         vf_idx = enc_cmd.index("-vf") + 1
         vf = enc_cmd[vf_idx]
-        self.assertIn("hwupload_cuda,format=nv12,tpad=stop_mode=clone:stop_duration=", vf)
+        self.assertNotIn("hwupload_cuda", vf)
+        self.assertIn("tpad=stop_mode=clone:stop_duration=", vf)
         self.assertIn("scale=out_color_matrix=bt709:out_range=tv", vf)
         self.assertIn("setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv", vf)
 
@@ -310,15 +315,28 @@ class TestBatchRenderingAndSettleOptimization(unittest.TestCase):
         render_evals = [c for c in info["eval_calls"] if isinstance(c[0], str) and "window.renderSpec" in c[0]]
         self.assertEqual(len(render_evals), 93)
         # cmds[1] is the encoding command, cmds[0] is the NVENC check
-        # With NVENC available, uses h264_nvenc encoding with hwupload_cuda filter
+        # With NVENC available, uses h264_nvenc encoding via image2pipe
         enc_cmd = cmds[1]
         self.assertIn("h264_nvenc", enc_cmd)
+        self.assertIn("image2pipe", enc_cmd)
+        self.assertIn("pipe:0", enc_cmd)
         vf_idx = enc_cmd.index("-vf") + 1
         vf = enc_cmd[vf_idx]
-        # No tpad since full duration frames (93 frames), but hwupload_cuda prefix from NVENC
+        # No tpad since full duration frames (93 frames), and no hwupload_cuda
         self.assertNotIn("tpad=", vf)
-        self.assertIn("hwupload_cuda,format=nv12,", vf)
+        self.assertNotIn("hwupload_cuda", vf)
         self.assertIn("setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv", vf)
+
+
+    def test_gpu_monitor_session_handles_missing_and_failing_nvidia_smi(self) -> None:
+        with patch.object(scene_renderer.subprocess, "run", side_effect=FileNotFoundError("nvidia-smi not found")):
+            with scene_renderer._gpu_monitor_session(enabled=True):
+                pass
+
+        fail_result = SimpleNamespace(returncode=1, stdout="", stderr="nvidia-smi failed")
+        with patch.object(scene_renderer.subprocess, "run", return_value=fail_result):
+            with scene_renderer._gpu_monitor_session(enabled=True):
+                pass
 
 
 class TestSceneCache(unittest.TestCase):
@@ -421,7 +439,9 @@ class TestWebScrollHardening(unittest.TestCase):
                 mock_pw.assert_not_called()
 
             mock_page = MagicMock()
-            mock_page.screenshot.side_effect = lambda path: Path(path).write_bytes(b"PNG")
+            mock_page.screenshot.side_effect = (
+                lambda path=None: (Path(path).write_bytes(b"PNG") if path is not None else None) or b"PNG"
+            )
             mock_browser = MagicMock()
             mock_browser.new_page.return_value = mock_page
             mock_pw_obj = MagicMock()

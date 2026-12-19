@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -302,6 +303,29 @@ def _prepare_camera_av(rdir: Path, vid: Path, aud: Path | None, mode_label: str)
     audio_tools.transcribe_words(mastered, words_p, method="auto")
 
 
+def _resolve_script_length_budget(
+    ratio: str,
+    target_duration_s: Any = None,
+    voice_speed: float = 1.15,
+) -> tuple[str, int]:
+    """Return (target_words_prompt, max_tokens) from explicit target_duration_s or ratio default."""
+    if target_duration_s is not None and str(target_duration_s).strip() != "":
+        dur = max(10.0, min(3600.0, float(target_duration_s)))
+        speed = max(0.75, min(float(voice_speed or 1.15), 1.6))
+        center_words = max(25, round(dur * 2.5 * speed))
+        min_words = max(20, round(center_words * 0.90))
+        max_words = max(min_words + 10, round(center_words * 1.10))
+        dur_label = f"~{dur / 60.0:.1f}m" if dur >= 90.0 else f"~{int(round(dur))}s"
+        max_tokens = max(950, min(4096, int(max_words * 2.4) + 350))
+        return f"{min_words}-{max_words} words ({dur_label})", max_tokens
+
+    if ratio == "9:16":
+        return "110-135 words (~45-55s)", 950
+    if ratio == "both":
+        return "180-240 words (~75-100s)", 950
+    return "320-450 words (~2-3m)", 950
+
+
 def run_prepare(slug: str, run_id: str) -> dict[str, Any]:
     """Phase 2/3: Sync Head/Hybrid A/V or run 2-stage Headless script+fact-check -> 1.15x natural TTS."""
     ch = cm.get_channel(slug)
@@ -329,12 +353,12 @@ def run_prepare(slug: str, run_id: str) -> dict[str, Any]:
     (rdir / "assets/synced.mp4").unlink(missing_ok=True)
 
     ratio = str(meta.get("ratio") or "9:16")
-    if ratio == "9:16":
-        target_words = "110-135 words (~45-55s)"
-    elif ratio == "both":
-        target_words = "180-240 words (~75-100s)"
-    else:
-        target_words = "320-450 words (~2-3m)"
+    vo = ch["voice"]
+    target_words, script_max_tokens = _resolve_script_length_budget(
+        ratio=ratio,
+        target_duration_s=meta.get("target_duration_s"),
+        voice_speed=float(vo.get("speed") or 1.15),
+    )
 
     lang = str(ch.get("language") or "en")
     phase1 = json.loads((rdir / "phase1.json").read_text(encoding="utf-8")) if (rdir / "phase1.json").is_file() else {}
@@ -345,7 +369,7 @@ def run_prepare(slug: str, run_id: str) -> dict[str, Any]:
     draft_res = oc.call_worker(
         name="script_writer",
         tier="reasoning",
-        max_tokens=950,
+        max_tokens=script_max_tokens,
         temperature=0.55 if humor_style in ("genz_wit", "unhinged") else 0.4,
         budget_usd_cap=budget_cap,
         spent_tokens_so_far=spent,
@@ -365,7 +389,7 @@ def run_prepare(slug: str, run_id: str) -> dict[str, Any]:
     fact_res = oc.call_worker(
         name="fact_gate",
         tier="fast",
-        max_tokens=950,
+        max_tokens=script_max_tokens,
         temperature=0.15,
         budget_usd_cap=budget_cap,
         spent_tokens_so_far=spent + draft_tokens,
@@ -387,7 +411,6 @@ def run_prepare(slug: str, run_id: str) -> dict[str, Any]:
         sources_lines.append(f"{idx}. **{src.get('claim', '')}** — {src.get('verification', '')}\n")
     (rdir / "SOURCES.md").write_text("".join(sources_lines), encoding="utf-8")
 
-    vo = ch["voice"]
     _log(rdir, f"Stage 2C (0 tokens): Synthesizing {vo['provider']}:{vo['voice_id']} @ {vo['speed']}x ({lang}, -14 LUFS)...")
     natural_tts.synthesize_narration(
         text=cleaned_script,
@@ -501,6 +524,168 @@ def _fallback_beat_plan(beat: dict[str, Any], idx: int, mode: str, stickman_styl
     }
 
 
+def _extract_keyword_query(spoken_line: str, fallback: str = "") -> str:
+    """Extract 1-2 sharpest non-stopword tokens for short keyword-specific B-roll."""
+    words = [
+        w
+        for w in re.findall(r"[a-zA-Z0-9]+", spoken_line.lower())
+        if len(w) >= 3 and w not in broll_engine.STOPWORDS
+    ]
+    if words:
+        # Prefer longest/most specific tokens while keeping order of appearance
+        ranked = sorted(dict.fromkeys(words), key=lambda w: len(w), reverse=True)[:2]
+        return " ".join(ranked)
+    return (fallback or spoken_line[:36]).strip()
+
+
+def _apply_b_rules_to_beats(
+    beats: list[dict[str, Any]],
+    b_rules: dict[str, Any],
+    has_facecam: bool,
+    seed: str = "",
+) -> list[dict[str, Any]]:
+    """Apply interval/time-range/keyword B-Rules, tier probabilities, and overlay-first preferences."""
+    cfg = broll_engine.normalize_b_rules(b_rules)
+    if not cfg.get("enabled", True) or not beats:
+        return beats
+
+    rng = random.Random(seed or "b_rules")
+    k_prob = float(cfg["keyword_broll_prob"])
+    m_prob = float(cfg["meme_gif_prob"])
+    p_prob = float(cfg["preloaded_prob"])
+    total_w = k_prob + m_prob + p_prob
+    if total_w <= 0.0:
+        weights = (0.55, 0.30, 0.15)
+    else:
+        weights = (k_prob / total_w, m_prob / total_w, p_prob / total_w)
+
+    kmin = float(cfg["keyword_min_dur_s"])
+    kmax = float(cfg["keyword_max_dur_s"])
+    overlay_pref = float(cfg["overlay_preference"])
+
+    def _pick_tier(src_type: str) -> str:
+        if src_type in ("keyword_broll", "meme_gif", "preloaded"):
+            return src_type
+        return rng.choices(["keyword_broll", "meme_gif", "preloaded"], weights=weights, k=1)[0]
+
+    def _pick_display(disp_mode: str) -> str:
+        if disp_mode in ("overlay", "fullscreen"):
+            return disp_mode
+        return "overlay" if rng.random() < overlay_pref else "fullscreen"
+
+    rules: list[dict[str, Any]] = list(cfg.get("rules") or [])
+    default_interval = float(cfg.get("default_interval_s") or 0.0)
+    if default_interval > 0.0 and not any(r.get("trigger_type") == "interval" for r in rules):
+        rules.append({
+            "id": "default_interval",
+            "trigger_type": "interval",
+            "every_s": default_interval,
+            "start_s": 0.0,
+            "end_s": 0.0,
+            "keywords": [],
+            "source_type": "auto",
+            "display_mode": "auto",
+            "overlay_pos": "center_top",
+            "overlay_scale": 0.52,
+            "duration_s": 0.0,
+        })
+
+    # Track next scheduled fire time for each interval rule
+    next_fire: dict[int, float] = {
+        i: float(r.get("start_s") or 0.0) + float(r.get("every_s") or 5.0)
+        for i, r in enumerate(rules)
+        if r.get("trigger_type") == "interval"
+    }
+
+    for idx, beat in enumerate(beats):
+        b_start = float(beat.get("start_s") or 0.0)
+        b_end = float(beat.get("end_s") or b_start + 1.0)
+        b_dur = max(0.2, b_end - b_start)
+        spoken = str(beat.get("spoken_line") or "")
+        spoken_lower = spoken.lower()
+
+        matched_rule: dict[str, Any] | None = None
+        for r_idx, rule in enumerate(rules):
+            trig = rule.get("trigger_type")
+            r_start = float(rule.get("start_s") or 0.0)
+            r_end = float(rule.get("end_s") or 0.0)
+            if trig == "interval":
+                every_s = max(0.5, float(rule.get("every_s") or 5.0))
+                if b_end >= next_fire[r_idx] and (r_end <= 0.0 or b_start <= r_end):
+                    matched_rule = rule
+                    while next_fire[r_idx] <= b_end:
+                        next_fire[r_idx] += every_s
+                    break
+            elif trig == "time_range":
+                if b_start >= r_start and (r_end <= 0.0 or b_start <= r_end):
+                    matched_rule = rule
+                    break
+            elif trig == "keyword":
+                kws = rule.get("keywords") or []
+                if any(kw.lower() in spoken_lower for kw in kws):
+                    matched_rule = rule
+                    break
+
+        is_director_broll = beat.get("visual_mode") in ("broll", "meme")
+        if matched_rule is None and not is_director_broll:
+            continue
+
+        # Keep beat 1 facecam clean unless an explicit rule targeted t=0
+        if has_facecam and idx == 0 and matched_rule is None:
+            continue
+
+        if matched_rule is not None:
+            tier = _pick_tier(str(matched_rule.get("source_type") or "auto"))
+            disp = _pick_display(str(matched_rule.get("display_mode") or "overlay"))
+            ov_pos = str(matched_rule.get("overlay_pos") or "center_top")
+            ov_scale = float(matched_rule.get("overlay_scale") or 0.52)
+            req_dur = float(matched_rule.get("duration_s") or 0.0)
+            rule_kws = matched_rule.get("keywords") or []
+            kw_override = " ".join(rule_kws[:2]) if rule_kws else ""
+        else:
+            tier = "meme_gif" if beat.get("visual_mode") == "meme" else _pick_tier("auto")
+            disp = _pick_display("auto")
+            ov_pos = rng.choice(["center_top", "top_right", "center"])
+            ov_scale = 0.52
+            req_dur = 0.0
+            kw_override = ""
+
+        if req_dur > 0.0:
+            ov_dur = min(b_dur, req_dur)
+        elif tier == "keyword_broll":
+            ov_dur = min(b_dur, round(rng.uniform(kmin, kmax), 2))
+        else:
+            ov_dur = b_dur
+
+        if kw_override:
+            query = kw_override
+        elif tier == "keyword_broll":
+            query = _extract_keyword_query(spoken, str(beat.get("broll_query") or ""))
+        else:
+            query = str(beat.get("broll_query") or _extract_keyword_query(spoken))
+
+        beat["broll_tier"] = tier
+        beat["display_mode"] = disp
+        beat["broll_query"] = query
+
+        if disp == "overlay":
+            if beat.get("visual_mode") in ("broll", "meme"):
+                beat["visual_mode"] = "facecam" if has_facecam else "card"
+                if not beat.get("visual_spec"):
+                    beat["visual_spec"] = {"template": "kinetic_title", "title": spoken[:24]}
+            beat["overlay_query"] = query
+            beat["overlay_dur_s"] = round(ov_dur, 2)
+            beat["overlay_offset_s"] = 0.0 if b_dur <= ov_dur + 0.15 else round((b_dur - ov_dur) * 0.25, 2)
+            beat["overlay_pos"] = ov_pos
+            beat["overlay_scale"] = ov_scale
+        else:
+            beat["visual_mode"] = "meme" if tier == "meme_gif" else "broll"
+            if tier == "keyword_broll" and ov_dur < b_dur:
+                beat["broll_flash_dur_s"] = round(ov_dur, 2)
+
+    return beats
+
+
 def _plan_and_render_ratio_beats(
     rdir: Path,
     ch: dict[str, Any],
@@ -586,6 +771,29 @@ def _plan_and_render_ratio_beats(
             "zoom": 1.08 if (vmode == "facecam" and idx > 0 and beats[-1]["visual_mode"] == "facecam") else 1.0,
         })
 
+    b_rules = broll_engine.normalize_b_rules(meta.get("b_rules"))
+    video_context: dict[str, Any] = {
+        "title": str(meta.get("title") or ""),
+        "topic": str(ch.get("niche") or ""),
+        "niche": str(ch.get("niche") or ""),
+        "keywords": [],
+    }
+    phase1_p = rdir / "phase1.json"
+    if phase1_p.is_file():
+        try:
+            p1 = json.loads(phase1_p.read_text(encoding="utf-8"))
+            if isinstance(p1, dict):
+                video_context["keywords"] = list(p1.get("keywords") or [])[:8]
+        except (OSError, ValueError):
+            pass
+
+    beats = _apply_b_rules_to_beats(
+        beats,
+        b_rules=b_rules,
+        has_facecam=has_facecam,
+        seed=f"{meta.get('run_id', '')}_{spec['ratio']}",
+    )
+
     seg_dir.mkdir(parents=True, exist_ok=True)
     for stale_mp4 in seg_dir.glob("*.mp4"):
         stale_mp4.unlink(missing_ok=True)
@@ -600,6 +808,8 @@ def _plan_and_render_ratio_beats(
             is_vertical=is_vert,
             max_workers=max_workers,
             allow_web=allow_web_broll,
+            video_context=video_context,
+            b_rules=b_rules,
         )
 
     def _run_scene_swarm() -> list[str]:
@@ -634,6 +844,8 @@ def _plan_and_render_ratio_beats(
     # Safety promotion: if any broll/meme beat still has no asset_path, render a crisp card template instead of failing.
     fallback_jobs = []
     for b in beats:
+        if b.get("overlay_asset_path") and not Path(str(b["overlay_asset_path"])).is_file():
+            b["overlay_asset_path"] = ""
         if b["visual_mode"] in ("broll", "meme") and (not b.get("asset_path") or not Path(str(b["asset_path"])).is_file()):
             b["visual_mode"] = "card"
             out_mp4 = seg_dir / f"beat_{b['beat_id']:02d}.mp4"

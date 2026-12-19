@@ -8,6 +8,7 @@ import copy
 import csv
 import io
 import json
+import math
 import os
 import random
 import re
@@ -506,6 +507,20 @@ def count_today_runs(runs_dir: Path, today_prefix: str) -> int:
 _count_today_runs = count_today_runs
 
 
+def _normalize_target_duration_s(value: float | int | str | None) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    try:
+        dur = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid target_duration_s: {value!r}") from exc
+    if not math.isfinite(dur) or dur < 10.0 or dur > 3600.0:
+        raise ValueError("target_duration_s must be between 10 and 3600 seconds")
+    return round(dur, 1)
+
+
 def create_run(
     channel_slug: str,
     title: str,
@@ -517,6 +532,8 @@ def create_run(
     bgm_path: str | None = None,
     bgm_volume_db: float | None = None,
     allow_arbitrary_bgm_path: bool = False,
+    b_rules: dict[str, Any] | None = None,
+    target_duration_s: float | None = None,
 ) -> dict[str, object]:
     """Create a per-video run directory while enforcing the channel's max_daily_runs limit."""
     ch_dir = _channel_dir(channel_slug)
@@ -573,16 +590,24 @@ def create_run(
             (run_dir / sub).mkdir(parents=True, exist_ok=True)
 
         stored_bgm_id = "" if bgm_id_clean.lower() in ("none", "off", "") else bgm_id_clean
+        import broll_engine  # local import to avoid circular dependency
+
+        effective_b_rules = broll_engine.normalize_b_rules(
+            b_rules if b_rules is not None else ch.get("default_b_rules")
+        )
+        normalized_target_duration_s = _normalize_target_duration_s(target_duration_s)
         run_meta = {
             "run_id": run_id,
             "channel_slug": channel_slug,
             "title": title,
             "mode": mode or ch["mode"],
             "ratio": ratio or ch["default_ratio"],
+            "target_duration_s": normalized_target_duration_s,
             "humor_style": humor_style or (ch.get("tone") or {}).get("humor_style", "genz_wit"),
             "bgm_id": stored_bgm_id,
             "bgm_path": str(resolved_bgm) if resolved_bgm else "",
             "bgm_volume_db": effective_bgm_db,
+            "b_rules": effective_b_rules,
             "status": "phase1_pending",
             "gate1_approved": False,
             "gate2_approved": False,
@@ -764,6 +789,7 @@ def main() -> int:
     pr.add_argument("--humor", choices=("genz_wit", "unhinged", "light", "none"))
     pr.add_argument("--bgm", help="Library track ID (e.g. bgm-cipher) or local file path.")
     pr.add_argument("--bgm-db", type=float, default=-26.0)
+    pr.add_argument("--target-duration-s", type=float, default=None, help="Optional target video length in seconds (10-3600).")
     pr.add_argument("--force", action="store_true")
 
     args = parser.parse_args()
@@ -811,6 +837,7 @@ def main() -> int:
                 bgm_id=args.bgm,
                 bgm_volume_db=args.bgm_db,
                 allow_arbitrary_bgm_path=True,
+                target_duration_s=args.target_duration_s,
             ),
             indent=2,
         ))

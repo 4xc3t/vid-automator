@@ -391,9 +391,15 @@ class TestCLIBackwardsCompatibility(ChannelManagerTestBase):
             "CLI Video",
             "--bgm",
             str(outside_mp3),
+            "--target-duration-s",
+            "120",
         ])
         self.assertEqual(run_out["bgm_path"], str(outside_mp3.resolve()))
+        self.assertEqual(run_out["target_duration_s"], 120.0)
         self.assertRegex(run_out["run_id"], run_store.RUN_ID_RE)
+
+        with self.assertRaises(ValueError):
+            cm.create_run("cli-demo", "Too Short", target_duration_s=5.0, force=True)
 
 
 if __name__ == "__main__":

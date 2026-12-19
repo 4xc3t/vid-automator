@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -13,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -24,6 +26,66 @@ STYLES_DIR = Path.home() / "Downloads/AI Video Edit - Assets/Styles folder used 
 RECIPES_JSON = STYLES_DIR / "_design_recipes.json"
 CHROMIUM_PATH = "/usr/bin/chromium"
 SCENE_RENDERER_VERSION = "canvas-v2"
+
+_NVENC_MAX_SESSIONS = max(1, int(os.environ.get("VIDMAKER_NVENC_MAX_SESSIONS", "3")))
+_NVENC_SEMAPHORE = threading.Semaphore(_NVENC_MAX_SESSIONS)
+
+
+@contextmanager
+def _gpu_monitor_session(enabled: bool | None = None):
+    """Optionally sample GPU/NVENC utilization and VRAM via nvidia-smi every 0.5s."""
+    is_enabled = (
+        bool(enabled)
+        if enabled is not None
+        else os.environ.get("VIDMAKER_GPU_MONITOR", "").strip().lower() in ("1", "true", "yes")
+    )
+    if not is_enabled:
+        yield
+        return
+
+    stop_event = threading.Event()
+    samples: list[tuple[float, float, float]] = []
+
+    def _sample_loop() -> None:
+        cmd = [
+            "nvidia-smi",
+            "--query-gpu=utilization.gpu,utilization.encoder,memory.used",
+            "--format=csv,noheader,nounits",
+        ]
+        while not stop_event.is_set():
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=2.0)
+                if res.returncode == 0 and res.stdout:
+                    for line in res.stdout.strip().splitlines():
+                        parts = [p.strip() for p in line.split(",")]
+                        if len(parts) >= 3:
+                            try:
+                                samples.append((float(parts[0]), float(parts[1]), float(parts[2])))
+                            except ValueError:
+                                continue
+            except FileNotFoundError:
+                break
+            except (OSError, subprocess.SubprocessError):
+                pass
+            stop_event.wait(0.5)
+
+    thread = threading.Thread(target=_sample_loop, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop_event.set()
+        thread.join(timeout=2.0)
+        if samples:
+            gpu_vals = [s[0] for s in samples]
+            enc_vals = [s[1] for s in samples]
+            mem_vals = [s[2] for s in samples]
+            print(
+                f"[gpu-monitor] samples={len(samples)} "
+                f"gpu_util(avg={sum(gpu_vals) / len(gpu_vals):.1f}%, peak={max(gpu_vals):.1f}%) "
+                f"enc_util(avg={sum(enc_vals) / len(enc_vals):.1f}%, peak={max(enc_vals):.1f}%) "
+                f"vram_mib(avg={sum(mem_vals) / len(mem_vals):.1f}, peak={max(mem_vals):.1f})"
+            )
 
 STAGE_ORIGIN = "http://stage.local"
 STAGE_HTML_URL = f"{STAGE_ORIGIN}/stage.html"
@@ -1508,8 +1570,7 @@ def _render_batch(batch_json: Path) -> None:
     except (subprocess.CalledProcessError, FileNotFoundError, AttributeError):
         pass
 
-    with tempfile.TemporaryDirectory(prefix="scene-batch-") as td:
-        tmp = Path(td)
+    with _gpu_monitor_session():
         with sync_playwright() as p:
             # Chromium GPU launch args - optimized for hardware acceleration
             # KEY FIX: Removed --use-angle=swiftshader which forces software rasterization
@@ -1524,7 +1585,7 @@ def _render_batch(batch_json: Path) -> None:
                     "--gpu-rasterization=enabled",
                     "--enable-native-gpu-memory-buffers",
                     "--enable-zero-copy",
-                    "--use-angle=gl",
+                    angle_arg,
                     "--disable-software-rasterizer",
                     "--enable-features=WebRSTERasterizer,HardwareMediaKeyHandling",
                 ],
@@ -1540,20 +1601,20 @@ def _render_batch(batch_json: Path) -> None:
                 "async () => { await Promise.all(Array.from(document.fonts).map(f => f.load())); await document.fonts.ready; }"
             )
 
-            for sc_idx, sc in enumerate(scenes):
+            for sc in scenes:
                 out_mp4 = Path(sc["out_mp4"])
                 out_mp4.parent.mkdir(parents=True, exist_ok=True)
                 dur = float(sc["dur_s"])
                 spec = validate_visual_spec(sc.get("visual_spec") or {})
                 total_frames = max(6, int(math.ceil((dur + 0.10) * fps)))
                 capture_frames = _compute_settle_frames(spec, stickman_style, fps, total_frames)
-                fdir = tmp / f"b_{sc_idx}_{sc.get('beat_id', sc_idx)}"
-                fdir.mkdir(parents=True, exist_ok=True)
 
+                frames_bytes: list[bytes] = []
                 for idx in range(capture_frames):
                     t_sec = min(dur, idx / fps)
                     page.evaluate("([spec, t, dur]) => window.renderSpec(spec, t, dur)", [spec, t_sec, dur])
-                    page.screenshot(path=str(fdir / f"f_{idx:04d}.png"))
+                    frames_bytes.append(page.screenshot())
+                payload = b"".join(frames_bytes)
 
                 bt709_vf = (
                     "scale=out_color_matrix=bt709:out_range=tv,"
@@ -1572,38 +1633,15 @@ def _render_batch(batch_json: Path) -> None:
                 os.close(fd)
                 tmp_out_mp4 = Path(tmp_out_name)
 
-                # Try NVENC with GPU acceleration, fall back to libx264 on any failure
-                # Use NVENC availability detected at batch start (not per-scene)
-                if nvenc_available:
-                    enc_args = ["-c:v", "h264_nvenc", "-preset", "p1", "-rc", "constqp", "-qp", "18"]
-                    render_vf = f"hwupload_cuda,format=nv12,{vf}"
-                    try:
-                        subprocess.run(
-                            [
-                                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-                                "-framerate", str(fps),
-                                "-i", str(fdir / "f_%04d.png"),
-                                "-vf", render_vf,
-                                *extra_dur_args,
-                                *enc_args,
-                                "-pix_fmt", "yuv420p",
-                                "-movflags", "+faststart",
-                                str(tmp_out_mp4),
-                            ],
-                            check=True,
-                        )
-                    except subprocess.CalledProcessError:
-                        nvenc_available = False
+                render_vf = vf
 
-                # Fallback: use libx264 CPU encoding
-                if not nvenc_available:
-                    enc_args = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17"]
-                    render_vf = vf
+                def _encode_pipe(enc_args: list[str]) -> None:
                     subprocess.run(
                         [
                             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                             "-framerate", str(fps),
-                            "-i", str(fdir / "f_%04d.png"),
+                            "-f", "image2pipe", "-vcodec", "png",
+                            "-i", "pipe:0",
                             "-vf", render_vf,
                             *extra_dur_args,
                             *enc_args,
@@ -1611,8 +1649,24 @@ def _render_batch(batch_json: Path) -> None:
                             "-movflags", "+faststart",
                             str(tmp_out_mp4),
                         ],
+                        input=payload,
                         check=True,
                     )
+
+                # Try NVENC with GPU acceleration (gated by semaphore), fall back to libx264 on busy or failure
+                encoded = False
+                if nvenc_available and _NVENC_SEMAPHORE.acquire(blocking=False):
+                    try:
+                        _encode_pipe(["-c:v", "h264_nvenc", "-preset", "p1", "-rc", "constqp", "-qp", "18"])
+                        encoded = True
+                    except subprocess.CalledProcessError:
+                        nvenc_available = False
+                    finally:
+                        _NVENC_SEMAPHORE.release()
+
+                # Fallback: use libx264 CPU encoding
+                if not encoded:
+                    _encode_pipe(["-c:v", "libx264", "-preset", "veryfast", "-crf", "17"])
 
                 if tmp_out_mp4.exists():
                     os.replace(tmp_out_mp4, out_mp4)
@@ -1669,7 +1723,9 @@ def render_scenes_parallel(
     if not pending_scenes:
         return [str(sc["out_mp4"]) for sc in scenes]
 
-    worker_count = max(1, min(int(max_workers), len(pending_scenes)))
+    # Cap concurrent Chromium instances to avoid exhausting 6GB VRAM / GL contexts.
+    chromium_cap = max(1, int(os.environ.get("VIDMAKER_CHROMIUM_MAX_WORKERS", "6")))
+    worker_count = max(1, min(int(max_workers), chromium_cap, len(pending_scenes)))
     chunks: list[list[dict[str, Any]]] = [[] for _ in range(worker_count)]
     for i, sc in enumerate(pending_scenes):
         chunks[i % worker_count].append(sc)

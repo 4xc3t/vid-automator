@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
@@ -69,31 +71,106 @@ ENC_RC = ENC_SETTINGS.get("rc", "crf")
 ENC_QP = ENC_SETTINGS.get("qp", "17")
 
 
-def _build_encoder_args(use_gpu: bool = False) -> tuple[list[str], bool]:
-    """Build encoder args list based on available encoder settings.
+# Consumer NVIDIA GPUs (e.g. RTX 2060) cap concurrent NVENC sessions.
+# Gate NVENC behind a semaphore and overflow/fallback to libx264 on CPU.
+_NVENC_MAX_SESSIONS = max(1, int(os.environ.get("VIDMAKER_NVENC_MAX_SESSIONS", "3")))
+_NVENC_SEMAPHORE = threading.Semaphore(_NVENC_MAX_SESSIONS)
+_CPU_ENC_ARGS = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "17"]
 
-    Args:
-        use_gpu: If True and NVENC is available, use GPU-accelerated encoding
-                 with hwupload_cuda filter. Falls back to CPU encoding on failure.
 
-    Returns:
-        Tuple of (args list, use_hwupload filter flag)
-    """
+def _build_encoder_args(use_gpu: bool = False) -> list[str]:
+    """Build encoder args list for GPU (NVENC) or CPU (libx264)."""
     if use_gpu and ENC_VCODEC == "h264_nvenc":
-        args = ["-c:v", ENC_VCODEC, "-preset", ENC_PRESET, "-rc", ENC_RC, "-qp", ENC_QP]
-        return args, True
-    args = ["-c:v", ENC_VCODEC, "-preset", ENC_PRESET]
-    if ENC_RC == "constqp" and ENC_QP:
-        args.extend(["-rc", ENC_RC, "-qp", ENC_QP])
-    else:
-        args.extend(["-crf", ENC_QP])
-    return args, False
+        return ["-c:v", ENC_VCODEC, "-preset", ENC_PRESET, "-rc", ENC_RC, "-qp", ENC_QP]
+    return list(_CPU_ENC_ARGS)
+
+
+def _run_ffmpeg_encoded(base_args: list[str], out_seg: Path) -> None:
+    """Encode a segment using NVENC when a slot is free, otherwise/on failure use libx264."""
+    if _USE_GPU_ENCODING and _NVENC_SEMAPHORE.acquire(blocking=False):
+        try:
+            run_ffmpeg([*base_args, *_build_encoder_args(use_gpu=True), str(out_seg)])
+            return
+        except subprocess.CalledProcessError:
+            pass
+        finally:
+            _NVENC_SEMAPHORE.release()
+    run_ffmpeg([*base_args, *_CPU_ENC_ARGS, str(out_seg)])
 
 
 def _even_ceil(value: float) -> int:
     """Round a positive dimension up to the nearest even integer (>= 2)."""
     n = max(2, int(math.ceil(value)))
     return n if n % 2 == 0 else n + 1
+
+
+def _overlay_coords(pos: str, width: int, height: int, ov_w: int, ov_h: int) -> tuple[int, int]:
+    """Compute (x, y) coordinates for an overlay card on the video canvas."""
+    pad_x = max(16, int(width * 0.045))
+    pad_y = max(24, int(height * 0.06))
+    p = (pos or "center_top").strip().lower()
+    if p == "top_right":
+        return max(0, width - ov_w - pad_x), pad_y
+    if p == "top_left":
+        return pad_x, pad_y
+    if p == "bottom_right":
+        return max(0, width - ov_w - pad_x), max(0, height - ov_h - pad_y * 2)
+    if p == "bottom_left":
+        return pad_x, max(0, height - ov_h - pad_y * 2)
+    if p == "center":
+        return max(0, (width - ov_w) // 2), max(0, (height - ov_h) // 2)
+    # Default: center_top (leaves lower third clear for kinetic captions)
+    return max(0, (width - ov_w) // 2), max(pad_y, int(height * 0.14))
+
+
+def _media_input_args(path: Path, dur: float, fps: int, clip_offset_s: float = 0.0) -> list[str]:
+    """Build FFmpeg input args for static images, animated GIFs, or looping video clips."""
+    ext = path.suffix.lower()
+    if ext in {".png", ".jpg", ".jpeg", ".webp"}:
+        return ["-framerate", str(fps), "-loop", "1", "-t", f"{dur:.3f}", "-i", str(path)]
+    if ext == ".gif":
+        return ["-ignore_loop", "0", "-t", f"{dur:.3f}", "-i", str(path)]
+    clip_dur = float(get_media_info(path).get("duration") or 0.0)
+    ss_args = ["-ss", f"{clip_offset_s:.2f}"] if (clip_dur > dur + clip_offset_s + 0.5) else []
+    return ["-stream_loop", "-1", *ss_args, "-t", f"{dur:.3f}", "-i", str(path)]
+
+
+def _render_with_overlay(
+    base_args: list[str],
+    base_label: str,
+    base_fc_prefix: str,
+    next_in_idx: int,
+    overlay_path: Path,
+    beat: dict[str, Any],
+    width: int,
+    height: int,
+    fps: int,
+    dur: float,
+    out_seg: Path,
+) -> None:
+    """Composite a timed B-roll/meme/GIF overlay card onto a rendered base segment."""
+    ov_scale = max(0.25, min(0.85, float(beat.get("overlay_scale") or 0.52)))
+    ov_w = _even_ceil(width * ov_scale)
+    ov_h = _even_ceil(min(height * 0.55, ov_w * 0.75))
+    ov_x, ov_y = _overlay_coords(str(beat.get("overlay_pos") or "center_top"), width, height, ov_w, ov_h)
+    t0 = max(0.0, float(beat.get("overlay_offset_s") or 0.0))
+    ov_dur = float(beat.get("overlay_dur_s") or dur)
+    t1 = min(dur, t0 + max(0.2, ov_dur))
+
+    ov_in = _media_input_args(overlay_path, dur, fps, float(beat.get("clip_offset_s") or 0.0))
+    ov_filter = (
+        f"[{next_in_idx}:v]scale={ov_w}:{ov_h}:force_original_aspect_ratio=decrease,"
+        f"pad=iw+8:ih+8:4:4:color=white@0.85,setsar=1,fps={fps},format=rgba[ov]"
+    )
+    fc = (
+        f"{base_fc_prefix};"
+        f"{ov_filter};"
+        f"{base_label}[ov]overlay={ov_x}:{ov_y}:enable='between(t,{t0:.3f},{t1:.3f})':eof_action=pass,"
+        f"setsar=1,fps={fps},format=yuv420p[out]"
+    )
+    _run_ffmpeg_encoded([
+        *base_args, *ov_in, "-filter_complex", fc, "-map", "[out]", "-an", "-t", f"{dur:.3f}",
+    ], out_seg)
 
 
 def _render_single_segment(
@@ -110,6 +187,8 @@ def _render_single_segment(
     dur = max(0.10, end - start)
     mode = beat["visual_mode"]
     asset = Path(str(beat["asset_path"])) if beat.get("asset_path") else None
+    ov_asset = Path(str(beat["overlay_asset_path"])) if beat.get("overlay_asset_path") else None
+    has_ov = bool(ov_asset and ov_asset.exists())
 
     if mode == "facecam":
         if not base_video:
@@ -122,13 +201,23 @@ def _render_single_segment(
             f"crop={width}:{height}:(iw-{width})/2:(ih-{height})/2,"
             f"setsar=1,fps={fps},format=yuv420p"
         )
-        enc_args = _build_encoder_args()
-        run_ffmpeg([
-            "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(base_video),
-            "-an", "-vf", vf, "-t", f"{dur:.3f}",
-            *enc_args,
-            str(out_seg),
-        ])
+        base_in = ["-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(base_video)]
+        if has_ov and ov_asset is not None:
+            _render_with_overlay(
+                base_args=base_in,
+                base_label="[bg]",
+                base_fc_prefix=f"[0:v]{vf}[bg]",
+                next_in_idx=1,
+                overlay_path=ov_asset,
+                beat=beat,
+                width=width,
+                height=height,
+                fps=fps,
+                dur=dur,
+                out_seg=out_seg,
+            )
+            return idx, out_seg
+        _run_ffmpeg_encoded([*base_in, "-an", "-vf", vf, "-t", f"{dur:.3f}"], out_seg)
         return idx, out_seg
 
     if mode in ("pip_ll", "pip_lr") and base_video and asset and asset.exists():
@@ -139,28 +228,37 @@ def _render_single_segment(
         hflip = "hflip," if beat.get("pip_hflip") else ""
         r = pip_size / 2.0
         circ = f"format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lte(hypot(X-{r:.1f},Y-{r:.1f}),{r - 2:.1f}),255,0)'"
-        is_img = asset.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
-        bg_in = (
-            ["-framerate", str(fps), "-loop", "1", "-t", f"{dur:.3f}", "-i", str(asset)]
-            if is_img
-            else ["-stream_loop", "-1", "-t", f"{dur:.3f}", "-i", str(asset)]
-        )
-        fc = (
+        bg_in = _media_input_args(asset, dur, fps)
+        fc_prefix = (
             f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,fps={fps},format=yuv420p[bg];"
             f"[1:v]{hflip}scale={pip_size}:{pip_size}:force_original_aspect_ratio=increase,crop={pip_size}:{pip_size},setsar=1,fps={fps},{circ}[pip];"
-            f"[bg][pip]overlay={x_pos}:{y_pos}:shortest=1,setsar=1,fps={fps},format=yuv420p[out]"
+            f"[bg][pip]overlay={x_pos}:{y_pos}:shortest=1[basepip]"
         )
-        enc_args = _build_encoder_args()
-        run_ffmpeg([
-            *bg_in, "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(base_video),
-            "-filter_complex", fc, "-map", "[out]", "-an", "-t", f"{dur:.3f}",
-            *enc_args,
-            str(out_seg),
-        ])
+        base_in = [*bg_in, "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(base_video)]
+        if has_ov and ov_asset is not None:
+            _render_with_overlay(
+                base_args=base_in,
+                base_label="[basepip]",
+                base_fc_prefix=fc_prefix,
+                next_in_idx=2,
+                overlay_path=ov_asset,
+                beat=beat,
+                width=width,
+                height=height,
+                fps=fps,
+                dur=dur,
+                out_seg=out_seg,
+            )
+            return idx, out_seg
+        fc = f"{fc_prefix};[basepip]setsar=1,fps={fps},format=yuv420p[out]"
+        _run_ffmpeg_encoded([
+            *base_in, "-filter_complex", fc, "-map", "[out]", "-an", "-t", f"{dur:.3f}",
+        ], out_seg)
         return idx, out_seg
 
     if asset and asset.exists():
         is_img = asset.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+        is_gif = asset.suffix.lower() == ".gif"
         if is_img:
             pre_w = _even_ceil(width * 1.12)
             pre_h = _even_ceil(height * 1.12)
@@ -172,6 +270,9 @@ def _render_single_segment(
                 f"zoompan=z='min(zoom+0.0018,1.10)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps={fps},"
                 f"setsar=1,format=yuv420p"
             )
+        elif is_gif:
+            in_args = ["-ignore_loop", "0", "-t", f"{dur:.3f}", "-i", str(asset)]
+            vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,fps={fps},format=yuv420p"
         else:
             # Avoid seeking past clip length; apply subtle offset only if clip is long enough.
             clip_dur = float(get_media_info(asset).get("duration") or 0.0)
@@ -179,12 +280,26 @@ def _render_single_segment(
             ss_args = ["-ss", f"{req_offset:.2f}"] if (clip_dur > dur + req_offset + 0.5) else []
             in_args = ["-stream_loop", "-1", *ss_args, "-t", f"{dur:.3f}", "-i", str(asset)]
             vf = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,fps={fps},format=yuv420p"
-        enc_args = _build_encoder_args()
-        run_ffmpeg([
+
+        if has_ov and ov_asset is not None:
+            _render_with_overlay(
+                base_args=in_args,
+                base_label="[bg]",
+                base_fc_prefix=f"[0:v]{vf}[bg]",
+                next_in_idx=1,
+                overlay_path=ov_asset,
+                beat=beat,
+                width=width,
+                height=height,
+                fps=fps,
+                dur=dur,
+                out_seg=out_seg,
+            )
+            return idx, out_seg
+
+        _run_ffmpeg_encoded([
             *in_args, "-an", "-vf", vf, "-t", f"{dur:.3f}",
-            *enc_args,
-            str(out_seg),
-        ])
+        ], out_seg)
         return idx, out_seg
 
     raise FileNotFoundError(f"Missing asset_path for beat {idx} (mode={mode}): {asset}")

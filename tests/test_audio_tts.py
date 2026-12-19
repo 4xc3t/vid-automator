@@ -230,6 +230,7 @@ class TestWhisperModelCache(unittest.TestCase):
             with (
                 mock.patch.dict(sys.modules, {"faster_whisper": fake_fw}),
                 mock.patch.dict(audio_tools._WHISPER_MODEL_CACHE, {}, clear=True),
+                mock.patch.object(audio_tools, "_detect_whisper_cuda", return_value=False),
             ):
                 r1 = audio_tools._transcribe_local(wav_p, model_size="base")
                 r2 = audio_tools._transcribe_local(wav_p, model_size="base")

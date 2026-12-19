@@ -418,6 +418,50 @@ class WorkflowEngineApproveGate2Tests(unittest.TestCase):
         self.assertEqual(loaded["status"], "audio_ready")
         self.assertIn("Issue detected", loaded["gate2_notes"])
 
+    def test_apply_b_rules_interval_overlay_and_keyword_duration(self) -> None:
+        """_apply_b_rules_to_beats injects interval overlays and 0.7-1.0s keyword B-roll."""
+        beats = [
+            {"beat_id": 1, "start_s": 0.0, "end_s": 2.0, "spoken_line": "intro hook", "visual_mode": "facecam"},
+            {"beat_id": 2, "start_s": 2.0, "end_s": 4.2, "spoken_line": "python compiler speed", "visual_mode": "card"},
+            {"beat_id": 3, "start_s": 4.2, "end_s": 6.5, "spoken_line": "server cluster crash", "visual_mode": "canvas"},
+        ]
+        b_rules = {
+            "enabled": True,
+            "overlay_preference": 1.0,
+            "keyword_broll_prob": 1.0,
+            "meme_gif_prob": 0.0,
+            "preloaded_prob": 0.0,
+            "keyword_min_dur_s": 0.7,
+            "keyword_max_dur_s": 1.0,
+            "rules": [
+                {
+                    "trigger_type": "interval",
+                    "every_s": 3.0,
+                    "source_type": "keyword_broll",
+                    "display_mode": "overlay",
+                    "overlay_pos": "top_right",
+                    "overlay_scale": 0.5,
+                }
+            ],
+        }
+        out = workflow_engine._apply_b_rules_to_beats(beats, b_rules, has_facecam=True, seed="test_seed")
+        # Beat 2 crosses t=3.0s and should get a 0.7-1.0s keyword_broll overlay at top_right
+        self.assertEqual(out[1]["display_mode"], "overlay")
+        self.assertEqual(out[1]["broll_tier"], "keyword_broll")
+        self.assertEqual(out[1]["overlay_pos"], "top_right")
+        self.assertGreaterEqual(out[1]["overlay_dur_s"], 0.7)
+        self.assertLessEqual(out[1]["overlay_dur_s"], 1.0)
+        self.assertTrue(out[1]["overlay_query"])
+
+    def test_resolve_script_length_budget_defaults_and_custom_duration(self) -> None:
+        words_916, tok_916 = workflow_engine._resolve_script_length_budget("9:16", None, 1.15)
+        self.assertIn("110-135 words", words_916)
+        self.assertEqual(tok_916, 950)
+
+        words_custom, tok_custom = workflow_engine._resolve_script_length_budget("9:16", 180.0, 1.2)
+        self.assertIn("~3.0m", words_custom)
+        self.assertGreater(tok_custom, 950)
+
 
 if __name__ == "__main__":
     unittest.main()

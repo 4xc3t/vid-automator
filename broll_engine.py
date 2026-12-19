@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import ipaddress
 import json
@@ -47,7 +48,111 @@ MAX_JSON_BYTES = 10 * 1024 * 1024
 MAX_REDIRECT_HOPS = 5
 
 ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+ALLOWED_GIF_EXTS = {".gif"}
 LOCAL_VIDEO_EXTS = {".mp4", ".mov", ".webm"}
+LOCAL_MEME_DIRS = (STYLES_DIR / "memes", STYLES_DIR / "gifs")
+
+_VALID_OVERLAY_POSITIONS = {
+    "center_top",
+    "top_right",
+    "top_left",
+    "center",
+    "bottom_right",
+    "bottom_left",
+}
+_VALID_TRIGGER_TYPES = {"interval", "time_range", "keyword"}
+_VALID_SOURCE_TYPES = {"auto", "keyword_broll", "meme_gif", "preloaded"}
+_VALID_DISPLAY_MODES = {"auto", "overlay", "fullscreen"}
+
+
+def default_b_rules() -> dict[str, Any]:
+    """Return default B-Rules configuration favoring overlays and keyword -> meme/gif -> preloaded priority."""
+    return {
+        "enabled": True,
+        "overlay_preference": 0.80,
+        "keyword_broll_prob": 0.55,
+        "meme_gif_prob": 0.30,
+        "preloaded_prob": 0.15,
+        "keyword_min_dur_s": 0.7,
+        "keyword_max_dur_s": 1.0,
+        "context_strictness": 0.70,
+        "default_interval_s": 0.0,
+        "rules": [],
+    }
+
+
+def _clamp_float(val: Any, lo: float, hi: float, default: float) -> float:
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(num):
+        return default
+    return max(lo, min(hi, num))
+
+
+def normalize_b_rules(raw: dict[str, Any] | None) -> dict[str, Any]:
+    """Validate and clamp a B-Rules payload into canonical form."""
+    base = default_b_rules()
+    if not isinstance(raw, dict):
+        return base
+
+    base["enabled"] = bool(raw.get("enabled", True))
+    base["overlay_preference"] = round(_clamp_float(raw.get("overlay_preference"), 0.0, 1.0, 0.80), 3)
+    base["keyword_broll_prob"] = round(_clamp_float(raw.get("keyword_broll_prob"), 0.0, 1.0, 0.55), 3)
+    base["meme_gif_prob"] = round(_clamp_float(raw.get("meme_gif_prob"), 0.0, 1.0, 0.30), 3)
+    base["preloaded_prob"] = round(_clamp_float(raw.get("preloaded_prob"), 0.0, 1.0, 0.15), 3)
+    kmin = round(_clamp_float(raw.get("keyword_min_dur_s"), 0.5, 2.0, 0.7), 2)
+    kmax = round(_clamp_float(raw.get("keyword_max_dur_s"), kmin, 2.5, max(kmin, 1.0)), 2)
+    base["keyword_min_dur_s"] = kmin
+    base["keyword_max_dur_s"] = kmax
+    base["context_strictness"] = round(_clamp_float(raw.get("context_strictness"), 0.0, 1.0, 0.70), 3)
+    base["default_interval_s"] = round(_clamp_float(raw.get("default_interval_s"), 0.0, 120.0, 0.0), 2)
+
+    raw_rules = raw.get("rules")
+    norm_rules: list[dict[str, Any]] = []
+    if isinstance(raw_rules, list):
+        for idx, item in enumerate(raw_rules[:64]):
+            if not isinstance(item, dict):
+                continue
+            trig = str(item.get("trigger_type") or "interval").strip().lower()
+            if trig not in _VALID_TRIGGER_TYPES:
+                trig = "interval"
+            src = str(item.get("source_type") or "auto").strip().lower()
+            if src not in _VALID_SOURCE_TYPES:
+                src = "auto"
+            disp = str(item.get("display_mode") or "overlay").strip().lower()
+            if disp not in _VALID_DISPLAY_MODES:
+                disp = "overlay"
+            pos = str(item.get("overlay_pos") or "center_top").strip().lower()
+            if pos not in _VALID_OVERLAY_POSITIONS:
+                pos = "center_top"
+            raw_kw = item.get("keywords")
+            if isinstance(raw_kw, str):
+                kws = [k.strip() for k in raw_kw.split(",") if k.strip()]
+            elif isinstance(raw_kw, list):
+                kws = [str(k).strip() for k in raw_kw if str(k).strip()]
+            else:
+                kws = []
+            start_s = round(_clamp_float(item.get("start_s"), 0.0, 7200.0, 0.0), 2)
+            end_s = round(_clamp_float(item.get("end_s"), 0.0, 7200.0, 0.0), 2)
+            if end_s > 0.0 and end_s < start_s:
+                start_s, end_s = end_s, start_s
+            norm_rules.append({
+                "id": str(item.get("id") or f"rule_{idx + 1}")[:48],
+                "trigger_type": trig,
+                "every_s": round(_clamp_float(item.get("every_s"), 0.5, 300.0, 5.0), 2),
+                "start_s": start_s,
+                "end_s": end_s,
+                "keywords": kws[:16],
+                "source_type": src,
+                "display_mode": disp,
+                "overlay_pos": pos,
+                "overlay_scale": round(_clamp_float(item.get("overlay_scale"), 0.25, 0.85, 0.52), 2),
+                "duration_s": round(_clamp_float(item.get("duration_s"), 0.0, 5.0, 0.0), 2),
+            })
+    base["rules"] = norm_rules
+    return base
 MIN_CLIP_DIMENSION = 480
 MIN_IMGFLIP_DIMENSION = 320
 MIN_STOCK_API_WIDTH = 720
@@ -1001,6 +1106,31 @@ def _score_candidate(query: str, title: str, extra: str = "") -> int:
     return direct * 3 + expanded
 
 
+@functools.lru_cache(maxsize=1)
+def _detect_cuda_broll_support() -> bool:
+    """Return True if ffmpeg supports both scale_cuda and h264_nvenc."""
+    try:
+        filters = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-filters"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+        if "scale_cuda" not in (filters.stdout or ""):
+            return False
+        encoders = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-encoders"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+        return "h264_nvenc" in (encoders.stdout or "")
+    except Exception:
+        return False
+
+
 def _transcode_and_validate(
     raw_path: Path,
     final_mp4: Path,
@@ -1031,7 +1161,43 @@ def _transcode_and_validate(
         "-crf", "18",
         str(final_mp4),
     ])
-    subprocess.run(cmd, timeout=timeout_s, check=True)
+    used_gpu = False
+    if _detect_cuda_broll_support():
+        gpu_vf = (
+            f"scale_cuda={w}:{h}:force_original_aspect_ratio=increase:"
+            f"reset_sar=1:format=nv12,hwdownload,format=nv12,crop={w}:{h},fps=30,format=yuv420p"
+        )
+        gpu_cmd = (
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-hide_banner",
+                "-loglevel", "error",
+                "-protocol_whitelist", "file,pipe",
+                "-y",
+                "-hwaccel", "cuda",
+                "-hwaccel_output_format", "cuda",
+            ]
+            + (["-ss", f"{sec_start:.3f}"] if sec_start > 0 else [])
+            + [
+                "-i", str(raw_path),
+                "-t", "4.0",
+                "-an",
+                "-vf", gpu_vf,
+                "-c:v", "h264_nvenc",
+                "-preset", "p1",
+                "-rc", "constqp",
+                "-qp", "18",
+                str(final_mp4),
+            ]
+        )
+        try:
+            subprocess.run(gpu_cmd, timeout=timeout_s, check=True)
+            used_gpu = True
+        except subprocess.CalledProcessError:
+            pass
+    if not used_gpu:
+        subprocess.run(cmd, timeout=timeout_s, check=True)
     probe = _probe_media(final_mp4)
     out_w = int(probe.get("width") or 0)
     out_h = int(probe.get("height") or 0)
@@ -2068,6 +2234,101 @@ def _local_attribution_fields(item: dict[str, Any]) -> tuple[str, str, str]:
     return title, url, licence
 
 
+def build_context_query(query: str, video_context: dict[str, Any] | None) -> str:
+    """Anchor short/generic queries to the video's title/topic/keywords so B-roll stays on-context."""
+    clean_q = " ".join(str(query or "").split()).strip()
+    if not video_context or not isinstance(video_context, dict):
+        return clean_q
+    ctx_parts = [
+        str(video_context.get("title") or ""),
+        str(video_context.get("topic") or ""),
+        str(video_context.get("niche") or ""),
+    ]
+    kws = video_context.get("keywords")
+    if isinstance(kws, list):
+        ctx_parts.extend(str(k) for k in kws)
+    ctx_text = " ".join(ctx_parts)
+    q_words = [w for w in re.findall(r"[a-z0-9]+", clean_q.lower()) if len(w) >= 2 and w not in STOPWORDS]
+    if len(q_words) >= 3:
+        return clean_q
+    q_set = set(q_words)
+    ctx_candidates: list[str] = []
+    for w in re.findall(r"[a-z0-9]+", ctx_text.lower()):
+        if len(w) >= 3 and w not in STOPWORDS and w not in q_set and w not in ctx_candidates:
+            ctx_candidates.append(w)
+        if len(ctx_candidates) >= 2:
+            break
+    if not ctx_candidates:
+        return clean_q
+    return f"{clean_q} {' '.join(ctx_candidates)}".strip()
+
+
+def _score_candidate_with_context(
+    query: str,
+    title: str,
+    extra: str = "",
+    video_context: dict[str, Any] | None = None,
+    context_strictness: float = 0.7,
+) -> int:
+    base = _score_candidate(query, title, extra)
+    if base < 0 or not video_context:
+        return base
+    ctx_text = " ".join(
+        str(video_context.get(k) or "") for k in ("title", "topic", "niche")
+    )
+    if isinstance(video_context.get("keywords"), list):
+        ctx_text += " " + " ".join(str(k) for k in video_context["keywords"])
+    ctx_toks = _tokens(ctx_text)
+    cand_toks = _tokens(f"{title} {extra}")
+    ctx_overlap = len(ctx_toks & cand_toks)
+    if ctx_overlap > 0:
+        return base + min(3, ctx_overlap)
+    if context_strictness >= 0.75 and base < 3:
+        return max(-1, base - 2)
+    return base
+
+
+def _search_local_memes_and_gifs(
+    query: str,
+    used_counts: dict[str, int],
+    video_context: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Scan local meme/gif directories for matching .gif/.png/.jpg/.webp/.mp4 assets."""
+    candidates: list[tuple[int, int, Path]] = []
+    search_dirs = [*LOCAL_MEME_DIRS, LOCAL_BROLL_DIR]
+    for d in search_dirs:
+        if not d.is_dir():
+            continue
+        for p in sorted(d.rglob("*")):
+            if not p.is_file() or p.name.startswith("._"):
+                continue
+            ext = p.suffix.lower()
+            is_meme_dir = d in LOCAL_MEME_DIRS
+            if ext not in ALLOWED_GIF_EXTS and not (is_meme_dir and ext in (ALLOWED_IMAGE_EXTS | LOCAL_VIDEO_EXTS)):
+                continue
+            score = _score_candidate_with_context(query, p.stem.replace("_", " ").replace("-", " "), video_context=video_context, context_strictness=0.4)
+            if score >= 1 or (is_meme_dir and ext in ALLOWED_GIF_EXTS):
+                uses = used_counts.get(str(p), 0)
+                candidates.append((score - uses * 2, 1 if ext in ALLOWED_GIF_EXTS else 0, p))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda x: (x[0], x[1], x[2].name), reverse=True)
+    best_score, _, best_path = candidates[0]
+    if best_score < 1:
+        return None
+    return {
+        "id": f"local_meme:{best_path.name}",
+        "file": str(best_path),
+        "source": "local_meme_gif",
+        "title": best_path.stem.replace("_", " "),
+        "url": f"local://{best_path.name}",
+        "licence": "Local meme/GIF asset",
+        "width": 0,
+        "height": 0,
+        "score": best_score,
+    }
+
+
 # ----------------------------------------------------------------------
 # Parallel Orchestrator
 # ----------------------------------------------------------------------
@@ -2082,9 +2343,13 @@ def resolve_broll_beats_parallel(
     raw_cache_dir: Path | None = None,
     media_sources_md: Path | None = None,
     source_usage_path: Path | None = None,
+    video_context: dict[str, Any] | None = None,
+    b_rules: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Resolve all broll/meme beats concurrently: local HD library first, then SSRF-safe web clips."""
+    """Resolve all broll/meme/overlay beats concurrently with context anchoring and tier priority."""
     broll_dir.mkdir(parents=True, exist_ok=True)
+    rules_cfg = normalize_b_rules(b_rules) if b_rules is not None else None
+    ctx_strict = float(rules_cfg["context_strictness"]) if rules_cfg else 0.70
     target_sources_md = (
         media_sources_md
         if media_sources_md is not None
@@ -2104,12 +2369,26 @@ def resolve_broll_beats_parallel(
     resolved_sheet_entries: list[dict[str, Any]] = []
     source_lines: list[str] = []
 
+    def _is_overlay_target(b: dict[str, Any]) -> bool:
+        return bool(b.get("overlay_query")) or (
+            b.get("visual_mode") in ("broll", "meme") and b.get("display_mode") == "overlay"
+        )
+
+    def _assign_beat_asset(b: dict[str, Any], path_str: str, source_str: str) -> None:
+        if _is_overlay_target(b):
+            b["overlay_asset_path"] = path_str
+            b["overlay_asset_source"] = source_str
+        else:
+            b["asset_path"] = path_str
+            b["asset_source"] = source_str
+
     for beat in beats:
         mode = beat.get("visual_mode")
-        if mode not in ("broll", "meme"):
+        has_overlay_req = _is_overlay_target(beat)
+        if mode not in ("broll", "meme") and not has_overlay_req:
             continue
         bid = int(beat["beat_id"])
-        existing_path = beat.get("asset_path")
+        existing_path = beat.get("overlay_asset_path") if has_overlay_req else beat.get("asset_path")
         if existing_path and Path(str(existing_path)).is_file():
             ep = Path(str(existing_path))
             probe = _probe_media(ep) if ep.suffix.lower() in LOCAL_VIDEO_EXTS else {"width": 0, "height": 0, "duration": 0.0}
@@ -2125,53 +2404,116 @@ def resolve_broll_beats_parallel(
             resolved_sheet_entries.append({
                 "beat_id": bid,
                 "asset_path": str(ep),
-                "asset_source": beat.get("asset_source") or "existing",
+                "asset_source": (beat.get("overlay_asset_source") if has_overlay_req else beat.get("asset_source")) or "existing",
                 "duration": float(probe.get("duration") or 2.0),
             })
             continue
 
-        query = str(beat.get("broll_query") or beat.get("spoken_line") or "").strip()
-        local_item, local_score, orient_ok = _match_local_broll_item(
-            query=query,
-            used_counts=used_counts,
-            is_vertical=is_vertical,
-            channel_broll_dir=channel_broll_dir,
-        )
-        min_local_score = 2 if orient_ok else 4
-        if mode == "broll" and local_item is not None and local_score >= min_local_score:
-            local_hit: Path = local_item["path"]
-            beat["asset_path"] = str(local_hit)
-            beat["asset_source"] = "local_broll"
-            used_counts[str(local_hit)] = used_counts.get(str(local_hit), 0) + 1
-            title, url, licence = _local_attribution_fields(local_item)
-            beat_meta[bid] = {
-                "status": "resolved",
-                "url": url,
-                "licence": licence,
-                "width": int(local_item.get("width") or 0),
-                "height": int(local_item.get("height") or 0),
-                "error": "",
-                "errors": [],
-            }
-            source_lines.append(f"- `{local_hit.name}` (Beat {bid}): {title} — {url} ({licence})\n")
-            resolved_sheet_entries.append({
-                "beat_id": bid,
-                "asset_path": str(local_hit),
-                "asset_source": "local_broll",
-                "duration": float(local_item.get("duration") or 2.0),
-            })
-        elif allow_web:
+        raw_query = str(
+            beat.get("overlay_query") or beat.get("broll_query") or beat.get("spoken_line") or ""
+        ).strip()
+        tier = str(beat.get("broll_tier") or "").strip().lower()
+
+        # Tier: meme_gif -> try local meme/gif first, then web imgflip
+        if tier == "meme_gif" or (not tier and mode == "meme"):
+            local_meme = _search_local_memes_and_gifs(raw_query, used_counts, video_context=video_context)
+            if local_meme is not None:
+                _assign_beat_asset(beat, local_meme["file"], local_meme["source"])
+                used_counts[local_meme["file"]] = used_counts.get(local_meme["file"], 0) + 1
+                beat_meta[bid] = {
+                    "status": "resolved",
+                    "url": local_meme["url"],
+                    "licence": local_meme["licence"],
+                    "width": 0,
+                    "height": 0,
+                    "error": "",
+                    "errors": [],
+                }
+                resolved_sheet_entries.append({
+                    "beat_id": bid,
+                    "asset_path": local_meme["file"],
+                    "asset_source": local_meme["source"],
+                    "duration": 1.5,
+                })
+                continue
+            if allow_web:
+                web_targets.append(beat)
+                continue
+
+        # Tier: preloaded (or default legacy mode) -> local HD library first
+        if tier in ("preloaded", "") and (mode == "broll" or has_overlay_req):
+            local_item, local_score, orient_ok = _match_local_broll_item(
+                query=raw_query,
+                used_counts=used_counts,
+                is_vertical=is_vertical,
+                channel_broll_dir=channel_broll_dir,
+            )
+            min_local_score = 2 if orient_ok else 4
+            if local_item is not None and local_score >= min_local_score:
+                local_hit: Path = local_item["path"]
+                _assign_beat_asset(beat, str(local_hit), "local_broll")
+                used_counts[str(local_hit)] = used_counts.get(str(local_hit), 0) + 1
+                title, url, licence = _local_attribution_fields(local_item)
+                beat_meta[bid] = {
+                    "status": "resolved",
+                    "url": url,
+                    "licence": licence,
+                    "width": int(local_item.get("width") or 0),
+                    "height": int(local_item.get("height") or 0),
+                    "error": "",
+                    "errors": [],
+                }
+                source_lines.append(f"- `{local_hit.name}` (Beat {bid}): {title} — {url} ({licence})\n")
+                resolved_sheet_entries.append({
+                    "beat_id": bid,
+                    "asset_path": str(local_hit),
+                    "asset_source": "local_broll",
+                    "duration": float(local_item.get("duration") or 2.0),
+                })
+                continue
+
+        if allow_web:
             web_targets.append(beat)
         else:
-            beat_meta[bid] = {
-                "status": "unmatched",
-                "url": "",
-                "licence": "",
-                "width": 0,
-                "height": 0,
-                "error": "",
-                "errors": [],
-            }
+            # Offline cascade: try preloaded local broll even for keyword_broll/meme_gif when allow_web=False
+            local_item, local_score, orient_ok = _match_local_broll_item(
+                query=raw_query,
+                used_counts=used_counts,
+                is_vertical=is_vertical,
+                channel_broll_dir=channel_broll_dir,
+            )
+            min_local_score = 2 if orient_ok else 4
+            if local_item is not None and local_score >= min_local_score:
+                local_hit = local_item["path"]
+                _assign_beat_asset(beat, str(local_hit), "local_broll")
+                used_counts[str(local_hit)] = used_counts.get(str(local_hit), 0) + 1
+                title, url, licence = _local_attribution_fields(local_item)
+                beat_meta[bid] = {
+                    "status": "resolved",
+                    "url": url,
+                    "licence": licence,
+                    "width": int(local_item.get("width") or 0),
+                    "height": int(local_item.get("height") or 0),
+                    "error": "",
+                    "errors": [],
+                }
+                source_lines.append(f"- `{local_hit.name}` (Beat {bid}): {title} — {url} ({licence})\n")
+                resolved_sheet_entries.append({
+                    "beat_id": bid,
+                    "asset_path": str(local_hit),
+                    "asset_source": "local_broll",
+                    "duration": float(local_item.get("duration") or 2.0),
+                })
+            else:
+                beat_meta[bid] = {
+                    "status": "unmatched",
+                    "url": "",
+                    "licence": "",
+                    "width": 0,
+                    "height": 0,
+                    "error": "",
+                    "errors": [],
+                }
 
     if web_targets:
         claim_lock = threading.Lock()
@@ -2195,16 +2537,19 @@ def resolve_broll_beats_parallel(
 
         def _fetch_one(beat: dict[str, Any]) -> tuple[int, dict[str, Any] | None, list[str]]:
             bid = int(beat["beat_id"])
-            stem = f"beat_{bid:02d}"
-            query = str(beat.get("broll_query") or beat.get("spoken_line") or "").strip()
+            is_ov = _is_overlay_target(beat)
+            stem = f"beat_{bid:02d}_ov" if is_ov else f"beat_{bid:02d}"
+            raw_q = str(beat.get("overlay_query") or beat.get("broll_query") or beat.get("spoken_line") or "").strip()
+            query = build_context_query(raw_q, video_context) if (video_context and ctx_strict >= 0.35) else raw_q
             mode = beat.get("visual_mode")
+            tier = str(beat.get("broll_tier") or "").strip().lower()
             errors: list[str] = []
             hit: dict[str, Any] | None = None
 
-            if mode == "meme":
+            def _try_imgflip() -> dict[str, Any] | None:
                 try:
-                    hit = _search_and_fetch_imgflip(
-                        query,
+                    return _search_and_fetch_imgflip(
+                        raw_q,
                         broll_dir,
                         stem,
                         claim_fn=_claim_fn,
@@ -2212,25 +2557,40 @@ def resolve_broll_beats_parallel(
                     )
                 except Exception as exc:
                     errors.append(_redact_secret(f"imgflip: {type(exc).__name__}: {exc}", *env_secrets))
+                    return None
+
+            def _try_web_providers() -> dict[str, Any] | None:
+                for src_name in provider_order:
+                    fn = provider_fns.get(src_name)
+                    if fn is None:
+                        continue
+                    try:
+                        res = fn(
+                            query,
+                            broll_dir,
+                            stem,
+                            is_vertical=is_vertical,
+                            claim_fn=_claim_fn,
+                            raw_cache_dir=raw_cache_dir,
+                        )
+                        if res is not None:
+                            return res
+                    except Exception as exc:
+                        errors.append(_redact_secret(f"{src_name}: {type(exc).__name__}: {exc}", *env_secrets))
+                return None
+
+            if tier == "meme_gif" or (not tier and mode == "meme"):
+                hit = _try_imgflip()
+                if hit is None and tier == "meme_gif":
+                    hit = _try_web_providers()
                 return bid, hit, errors
 
-            for src_name in provider_order:
-                fn = provider_fns.get(src_name)
-                if fn is None:
-                    continue
-                try:
-                    hit = fn(
-                        query,
-                        broll_dir,
-                        stem,
-                        is_vertical=is_vertical,
-                        claim_fn=_claim_fn,
-                        raw_cache_dir=raw_cache_dir,
-                    )
-                    if hit is not None:
-                        break
-                except Exception as exc:
-                    errors.append(_redact_secret(f"{src_name}: {type(exc).__name__}: {exc}", *env_secrets))
+            hit = _try_web_providers()
+            if hit is None and tier == "keyword_broll":
+                # Priority cascade: keyword_broll -> meme_gif -> preloaded
+                hit = _search_local_memes_and_gifs(raw_q, used_counts, video_context=video_context)
+                if hit is None:
+                    hit = _try_imgflip()
             return bid, hit, errors
 
         pool_size = max(1, min(int(max_workers), len(web_targets)))
@@ -2248,10 +2608,33 @@ def resolve_broll_beats_parallel(
             if errs:
                 beat["broll_errors"] = errs
             err_summary = "; ".join(errs)
+            if not hit:
+                # Final cascade fallback to preloaded local B-roll if web/meme yielded nothing
+                raw_q = str(beat.get("overlay_query") or beat.get("broll_query") or beat.get("spoken_line") or "").strip()
+                local_item, local_score, orient_ok = _match_local_broll_item(
+                    query=raw_q,
+                    used_counts=used_counts,
+                    is_vertical=is_vertical,
+                    channel_broll_dir=channel_broll_dir,
+                )
+                if local_item is not None and local_score >= (2 if orient_ok else 4):
+                    local_hit = local_item["path"]
+                    hit = {
+                        "file": str(local_hit),
+                        "source": "local_broll",
+                        "title": local_hit.stem.replace("_", " "),
+                        "url": f"local://{local_hit.name}",
+                        "licence": "Local curated B-roll",
+                        "width": int(local_item.get("width") or 0),
+                        "height": int(local_item.get("height") or 0),
+                        "duration": float(local_item.get("duration") or 2.0),
+                    }
+                    used_counts[str(local_hit)] = used_counts.get(str(local_hit), 0) + 1
+
             if hit:
-                beat["asset_path"] = hit["file"]
-                beat["asset_source"] = hit["source"]
-                used_web_sources.append(hit["source"])
+                _assign_beat_asset(beat, hit["file"], hit["source"])
+                if hit["source"] != "local_broll":
+                    used_web_sources.append(hit["source"])
                 source_lines.append(
                     f"- `{Path(hit['file']).name}` (Beat {bid}): {hit['title']} — {hit['url']} ({hit['licence']})\n"
                 )
@@ -2304,16 +2687,19 @@ def resolve_broll_beats_parallel(
 
     manifest_rows = []
     for b in beats:
-        if b.get("visual_mode") not in ("broll", "meme"):
+        is_ov = _is_overlay_target(b)
+        if b.get("visual_mode") not in ("broll", "meme") and not is_ov:
             continue
         bid = int(b["beat_id"])
         meta = beat_meta.get(bid, {})
         manifest_rows.append({
             "beat_id": bid,
             "visual_mode": b["visual_mode"],
-            "query": b.get("broll_query", ""),
-            "asset_path": b.get("asset_path", ""),
-            "asset_source": b.get("asset_source", ""),
+            "display_mode": b.get("display_mode") or ("overlay" if is_ov else "fullscreen"),
+            "broll_tier": b.get("broll_tier", ""),
+            "query": b.get("overlay_query") or b.get("broll_query", ""),
+            "asset_path": b.get("overlay_asset_path") if is_ov else b.get("asset_path", ""),
+            "asset_source": b.get("overlay_asset_source") if is_ov else b.get("asset_source", ""),
             "status": meta.get("status", "unmatched"),
             "url": meta.get("url", ""),
             "licence": meta.get("licence", ""),

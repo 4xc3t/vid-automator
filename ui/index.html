@@ -382,6 +382,95 @@
     .bgm-bar .bgm-db { width: 92px; }
     .bgm-bar .bgm-file { flex: 1 1 190px; }
 
+    /* B-Rules Sliding Bar (Fixed Right Slide-Over) */
+    .brules-shell {
+      position: fixed;
+      top: 58px;
+      right: 0;
+      bottom: 0;
+      width: 440px;
+      max-width: 94vw;
+      background: var(--surface);
+      border-left: 1px solid var(--border-strong);
+      box-shadow: -12px 0 36px rgba(17, 21, 28, 0.16);
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      transform: translateX(100%);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .brules-shell.open {
+      transform: translateX(0);
+    }
+    .brules-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+      user-select: none;
+    }
+    .brules-header-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .brules-drawer {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 14px 16px 24px;
+    }
+    .brules-sliders {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .brules-slider-item label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+    .brules-slider-item input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .brules-builder {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 8px;
+      padding: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      margin-bottom: 10px;
+    }
+    .brules-builder .bf { flex: 1 1 130px; }
+    .brules-builder .bf-sm { width: 90px; }
+    .brules-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .brule-chip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+    }
+
     /* Output Media Grid */
     .media-grid {
       display: grid;
@@ -624,7 +713,10 @@
     <button id="nav-eval" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-eval" onclick="switchTab('eval')">Analytics &amp; Eval</button>
   </nav>
 
-  <div id="omniStatus" class="status-pill" role="status" aria-live="polite">Checking OmniRoute...</div>
+  <div style="display:flex;align-items:center;gap:10px;">
+    <button id="bRulesTopBtn" type="button" class="btn btn-dark btn-sm" onclick="toggleBRulesDrawer()">B-Rules <span id="bRulesBadge" class="status-pill" style="margin-left:4px;">Overlay 80% · 0</span></button>
+    <div id="omniStatus" class="status-pill" role="status" aria-live="polite">Checking OmniRoute...</div>
+  </div>
 </header>
 
 <main>
@@ -669,6 +761,10 @@
           <div class="field">
             <label for="run_humor">Humor</label>
             <select id="run_humor"><option value="">Default</option></select>
+          </div>
+          <div class="field">
+            <label for="run_target_duration_s">Target Length (s)</label>
+            <input id="run_target_duration_s" type="number" min="10" max="3600" step="5" placeholder="Auto by ratio" />
           </div>
         </div>
 
@@ -1096,6 +1192,117 @@
 </dialog>
 
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+<!-- Global B-Rules Sliding Bar -->
+<aside id="bRulesShell" class="brules-shell" aria-label="B-Rules and B-Roll farming controls">
+  <div class="brules-header">
+    <div class="brules-header-left">
+      <strong style="font-size:13px;">B-Rules &amp; B-Roll Farming</strong>
+      <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;margin:0;">
+        <input id="br_enabled" type="checkbox" checked onchange="syncBRulesBadge()" /> Enabled
+      </label>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <button type="button" class="btn btn-dark btn-sm" onclick="saveActiveBRules()">Save B-Rules</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="toggleBRulesDrawer()">✕</button>
+    </div>
+  </div>
+  <div class="brules-drawer">
+    <div class="brules-sliders">
+      <div class="brules-slider-item">
+        <label for="br_overlay_pref"><span>Overlay Preference</span><strong id="br_overlay_pref_val">80%</strong></label>
+        <input id="br_overlay_pref" type="range" min="0" max="100" step="5" value="80" oninput="updateBRulesSliderLabels()" />
+      </div>
+      <div class="brules-slider-item">
+        <label for="br_kw_prob"><span>Keyword B-Roll (0.7–1s)</span><strong id="br_kw_prob_val">55%</strong></label>
+        <input id="br_kw_prob" type="range" min="0" max="100" step="5" value="55" oninput="updateBRulesSliderLabels()" />
+      </div>
+      <div class="brules-slider-item">
+        <label for="br_meme_prob"><span>Meme / GIF Type</span><strong id="br_meme_prob_val">30%</strong></label>
+        <input id="br_meme_prob" type="range" min="0" max="100" step="5" value="30" oninput="updateBRulesSliderLabels()" />
+      </div>
+      <div class="brules-slider-item">
+        <label for="br_pre_prob"><span>Preloaded Library</span><strong id="br_pre_prob_val">15%</strong></label>
+        <input id="br_pre_prob" type="range" min="0" max="100" step="5" value="15" oninput="updateBRulesSliderLabels()" />
+      </div>
+      <div class="brules-slider-item">
+        <label for="br_ctx_strict"><span>Context Strictness</span><strong id="br_ctx_strict_val">70%</strong></label>
+        <input id="br_ctx_strict" type="range" min="0" max="100" step="5" value="70" oninput="updateBRulesSliderLabels()" />
+      </div>
+      <div class="brules-slider-item">
+        <label for="br_def_interval"><span>Auto Interval (sec)</span><strong id="br_def_interval_val">Off</strong></label>
+        <input id="br_def_interval" type="range" min="0" max="30" step="0.5" value="0" oninput="updateBRulesSliderLabels()" />
+      </div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;font-size:12px;">
+      <span>Keyword Clip Duration:</span>
+      <input id="br_kw_min" type="number" step="0.05" min="0.5" max="1.5" value="0.7" style="width:74px;" />
+      <span>to</span>
+      <input id="br_kw_max" type="number" step="0.05" min="0.6" max="2.0" value="1.0" style="width:74px;" />
+      <span>sec</span>
+    </div>
+    <div class="brules-builder">
+      <div class="bf">
+        <label for="br_new_trig">Trigger</label>
+        <select id="br_new_trig" onchange="updateBRuleBuilderFields()">
+          <option value="interval">Every Interval (s)</option>
+          <option value="time_range">Time Period (start–end)</option>
+          <option value="keyword">Keyword Match</option>
+        </select>
+      </div>
+      <div id="br_wrap_every" class="bf-sm">
+        <label for="br_new_every">Every (s)</label>
+        <input id="br_new_every" type="number" step="0.5" min="0.5" max="120" value="5" />
+      </div>
+      <div id="br_wrap_start" class="bf-sm hidden">
+        <label for="br_new_start">Start (s)</label>
+        <input id="br_new_start" type="number" step="0.5" min="0" value="0" />
+      </div>
+      <div id="br_wrap_end" class="bf-sm hidden">
+        <label for="br_new_end">End (s)</label>
+        <input id="br_new_end" type="number" step="0.5" min="0" value="15" />
+      </div>
+      <div class="bf">
+        <label for="br_new_kws">Keywords (optional)</label>
+        <input id="br_new_kws" placeholder="e.g. code, gpu, crash" />
+      </div>
+      <div class="bf">
+        <label for="br_new_src">Priority Source</label>
+        <select id="br_new_src">
+          <option value="auto">Auto (Keyword → Meme/GIF → Preloaded)</option>
+          <option value="keyword_broll">Keyword B-Roll (0.7–1s)</option>
+          <option value="meme_gif">Meme / GIF</option>
+          <option value="preloaded">Preloaded</option>
+        </select>
+      </div>
+      <div class="bf">
+        <label for="br_new_disp">Display</label>
+        <select id="br_new_disp">
+          <option value="overlay">Overlay (Preferred)</option>
+          <option value="auto">Auto (by %)</option>
+          <option value="fullscreen">Fullscreen</option>
+        </select>
+      </div>
+      <div class="bf">
+        <label for="br_new_pos">Overlay Pos</label>
+        <select id="br_new_pos">
+          <option value="center_top">Center Top</option>
+          <option value="top_right">Top Right</option>
+          <option value="top_left">Top Left</option>
+          <option value="center">Center</option>
+          <option value="bottom_right">Bottom Right</option>
+          <option value="bottom_left">Bottom Left</option>
+        </select>
+      </div>
+      <div class="bf-sm">
+        <label for="br_new_scale">Scale</label>
+        <input id="br_new_scale" type="number" step="0.05" min="0.25" max="0.85" value="0.52" />
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" onclick="addBRule()">+ Add B-Rule</button>
+    </div>
+    <div id="bRulesList" class="brules-list"></div>
+  </div>
+</aside>
 
 <script>
 let OPTIONS = {};
@@ -1624,6 +1831,8 @@ async function createRun(autoStart = false) {
   fd.append('title', title);
   fd.append('mode', document.getElementById('run_mode').value);
   fd.append('ratio', document.getElementById('run_ratio').value);
+  const durVal = document.getElementById('run_target_duration_s').value.trim();
+  if (durVal) fd.append('target_duration_s', durVal);
   fd.append('humor_style', document.getElementById('run_humor').value);
   fd.append('bgm_id', document.getElementById('run_bgm_id').value);
   fd.append('bgm_path_local', document.getElementById('run_bgm_path').value);
@@ -1637,10 +1846,11 @@ async function createRun(autoStart = false) {
   if (vf) fd.append('video_file', vf);
   if (af) fd.append('audio_file', af);
   if (bf) fd.append('bgm_file', bf);
+  fd.append('b_rules_json', JSON.stringify(collectBRulesPayload()));
 
   try {
     const run = await api('/api/runs', { method: 'POST', body: fd });
-    for (const id of ['run_title', 'run_vid_file', 'run_aud_file', 'run_bgm_file', 'run_vid_path', 'run_aud_path', 'run_bgm_path']) {
+    for (const id of ['run_title', 'run_target_duration_s', 'run_vid_file', 'run_aud_file', 'run_bgm_file', 'run_vid_path', 'run_aud_path', 'run_bgm_path']) {
       const el = document.getElementById(id);
       if (el) el.value = '';
     }
@@ -1813,9 +2023,13 @@ function renderBeats(beats) {
   document.getElementById('runBeatsRaw').textContent = JSON.stringify(beats, null, 2);
   document.getElementById('beatsTableBody').innerHTML = beats.map(b => {
     const assetName = b.asset_path ? String(b.asset_path).split('/').pop() : '';
-    const spec = b.visual_spec
+    const ovName = b.overlay_asset_path ? String(b.overlay_asset_path).split('/').pop() : '';
+    const ovInfo = ovName
+      ? ` · Overlay(${Number(b.overlay_dur_s || 0).toFixed(2)}s @ ${b.overlay_pos || 'center_top'}, ${b.broll_tier || 'auto'}): ${ovName}`
+      : '';
+    const spec = (b.visual_spec
       ? `${b.visual_spec.template || ''}${b.visual_spec.title ? ': ' + b.visual_spec.title : ''}`
-      : (b.broll_query || assetName || '—');
+      : (b.broll_query || assetName || '—')) + ovInfo;
     return `<tr>
       <td><strong>#${esc(b.beat_id)}</strong></td>
       <td style="font-family:var(--mono);white-space:nowrap;">${Number(b.start_s).toFixed(2)}–${Number(b.end_s).toFixed(2)}s</td>
@@ -1975,6 +2189,7 @@ async function refreshActiveRun(slug, runId) {
     activePlayer.dataset.srcUrl = '';
     activePlayer.classList.add('hidden');
   }
+  hydrateBRules(data.b_rules, m.run_id || ACTIVE_RUN);
 
   // Output & QA
   ACTIVE_OUTPUTS = buildOutputItems(data);
@@ -2123,6 +2338,7 @@ async function saveActiveBgm() {
   fd.append('bgm_path_local', localPath);
   fd.append('bgm_volume_db', document.getElementById('active_bgm_db').value || '-26');
   if (bf) fd.append('bgm_file', bf);
+  fd.append('b_rules_json', JSON.stringify(collectBRulesPayload()));
 
   try {
     await api(`/api/runs/${encodeURIComponent(slug)}/${encodeURIComponent(ACTIVE_RUN)}/bgm`, { method: 'POST', body: fd });
@@ -2148,6 +2364,188 @@ async function removeActiveBgm() {
     document.getElementById('active_bgm_file').value = '';
     const lpEl = document.getElementById('active_bgm_path_local');
     if (lpEl) lpEl.value = '';
+    await refreshActiveRun(slug, ACTIVE_RUN);
+  } catch (err) { toast(err.message); }
+}
+
+let ACTIVE_BRULES = {
+  enabled: true,
+  overlay_preference: 0.80,
+  keyword_broll_prob: 0.55,
+  meme_gif_prob: 0.30,
+  preloaded_prob: 0.15,
+  keyword_min_dur_s: 0.7,
+  keyword_max_dur_s: 1.0,
+  context_strictness: 0.70,
+  default_interval_s: 0.0,
+  rules: [],
+};
+let ACTIVE_BRULES_RUN = null;
+let ACTIVE_BRULES_DIRTY = false;
+
+function toggleBRulesDrawer(ev) {
+  const shell = document.getElementById('bRulesShell');
+  if (shell) shell.classList.toggle('open');
+}
+
+function updateBRuleBuilderFields() {
+  const trig = document.getElementById('br_new_trig')?.value || 'interval';
+  document.getElementById('br_wrap_every')?.classList.toggle('hidden', trig !== 'interval');
+  document.getElementById('br_wrap_start')?.classList.toggle('hidden', trig !== 'time_range');
+  document.getElementById('br_wrap_end')?.classList.toggle('hidden', trig !== 'time_range');
+}
+
+function updateBRulesSliderLabels() {
+  ACTIVE_BRULES_DIRTY = true;
+  const ov = Number(document.getElementById('br_overlay_pref')?.value ?? 80);
+  const kw = Number(document.getElementById('br_kw_prob')?.value ?? 55);
+  const mm = Number(document.getElementById('br_meme_prob')?.value ?? 30);
+  const pr = Number(document.getElementById('br_pre_prob')?.value ?? 15);
+  const ct = Number(document.getElementById('br_ctx_strict')?.value ?? 70);
+  const iv = Number(document.getElementById('br_def_interval')?.value ?? 0);
+  document.getElementById('br_overlay_pref_val').textContent = `${ov}%`;
+  document.getElementById('br_kw_prob_val').textContent = `${kw}%`;
+  document.getElementById('br_meme_prob_val').textContent = `${mm}%`;
+  document.getElementById('br_pre_prob_val').textContent = `${pr}%`;
+  document.getElementById('br_ctx_strict_val').textContent = `${ct}%`;
+  document.getElementById('br_def_interval_val').textContent = iv > 0 ? `${iv}s` : 'Off';
+  syncBRulesBadge();
+}
+
+function syncBRulesBadge() {
+  const enabled = Boolean(document.getElementById('br_enabled')?.checked);
+  const ov = Number(document.getElementById('br_overlay_pref')?.value ?? 80);
+  const n = (ACTIVE_BRULES.rules || []).length;
+  const badge = document.getElementById('bRulesBadge');
+  if (badge) {
+    badge.textContent = enabled ? `Overlay ${ov}% · ${n} rule${n === 1 ? '' : 's'}` : 'Disabled';
+  }
+}
+
+function renderBRulesList() {
+  const box = document.getElementById('bRulesList');
+  if (!box) return;
+  const rules = ACTIVE_BRULES.rules || [];
+  if (!rules.length) {
+    box.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">No custom B-Rules yet — auto probabilities (Keyword 0.7–1s → Meme/GIF → Preloaded) still apply to B-roll beats.</div>';
+    syncBRulesBadge();
+    return;
+  }
+  box.innerHTML = rules.map((r, idx) => {
+    const trigDesc = r.trigger_type === 'interval'
+      ? `Every ${r.every_s}s`
+      : r.trigger_type === 'time_range'
+        ? `${r.start_s}s–${r.end_s > 0 ? r.end_s + 's' : 'end'}`
+        : `Keyword: ${(r.keywords || []).join(', ') || 'any'}`;
+    const kws = (r.keywords || []).length && r.trigger_type !== 'keyword' ? ` · [${r.keywords.join(', ')}]` : '';
+    const disp = r.display_mode === 'overlay' ? `Overlay (${r.overlay_pos || 'center_top'}, ${Math.round((r.overlay_scale || 0.52) * 100)}%)` : r.display_mode;
+    return `<div class="brule-chip">
+      <span><strong>${esc(trigDesc)}</strong> · ${esc(r.source_type)} · ${esc(disp)}${esc(kws)}</span>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="removeBRule(${idx})">×</button>
+    </div>`;
+  }).join('');
+  syncBRulesBadge();
+}
+
+function hydrateBRules(raw, runId) {
+  if (!raw) return;
+  if (ACTIVE_BRULES_RUN === runId && ACTIVE_BRULES_DIRTY) return;
+  ACTIVE_BRULES_RUN = runId;
+  ACTIVE_BRULES_DIRTY = false;
+  ACTIVE_BRULES = {
+    enabled: raw.enabled !== false,
+    overlay_preference: Number(raw.overlay_preference ?? 0.80),
+    keyword_broll_prob: Number(raw.keyword_broll_prob ?? 0.55),
+    meme_gif_prob: Number(raw.meme_gif_prob ?? 0.30),
+    preloaded_prob: Number(raw.preloaded_prob ?? 0.15),
+    keyword_min_dur_s: Number(raw.keyword_min_dur_s ?? 0.7),
+    keyword_max_dur_s: Number(raw.keyword_max_dur_s ?? 1.0),
+    context_strictness: Number(raw.context_strictness ?? 0.70),
+    default_interval_s: Number(raw.default_interval_s ?? 0.0),
+    rules: Array.isArray(raw.rules) ? raw.rules.slice() : [],
+  };
+  document.getElementById('br_enabled').checked = ACTIVE_BRULES.enabled;
+  document.getElementById('br_overlay_pref').value = Math.round(ACTIVE_BRULES.overlay_preference * 100);
+  document.getElementById('br_kw_prob').value = Math.round(ACTIVE_BRULES.keyword_broll_prob * 100);
+  document.getElementById('br_meme_prob').value = Math.round(ACTIVE_BRULES.meme_gif_prob * 100);
+  document.getElementById('br_pre_prob').value = Math.round(ACTIVE_BRULES.preloaded_prob * 100);
+  document.getElementById('br_ctx_strict').value = Math.round(ACTIVE_BRULES.context_strictness * 100);
+  document.getElementById('br_def_interval').value = ACTIVE_BRULES.default_interval_s;
+  document.getElementById('br_kw_min').value = ACTIVE_BRULES.keyword_min_dur_s;
+  document.getElementById('br_kw_max').value = ACTIVE_BRULES.keyword_max_dur_s;
+  updateBRulesSliderLabels();
+  ACTIVE_BRULES_DIRTY = false;
+  renderBRulesList();
+}
+
+function addBRule() {
+  ACTIVE_BRULES_DIRTY = true;
+  const trig = document.getElementById('br_new_trig').value;
+  const every_s = Number(document.getElementById('br_new_every').value || 5);
+  const start_s = Number(document.getElementById('br_new_start').value || 0);
+  const end_s = Number(document.getElementById('br_new_end').value || 15);
+  const kwsRaw = document.getElementById('br_new_kws').value || '';
+  const keywords = kwsRaw.split(',').map(s => s.trim()).filter(Boolean);
+  const source_type = document.getElementById('br_new_src').value;
+  const display_mode = document.getElementById('br_new_disp').value;
+  const overlay_pos = document.getElementById('br_new_pos').value;
+  const overlay_scale = Number(document.getElementById('br_new_scale').value || 0.52);
+  ACTIVE_BRULES.rules = ACTIVE_BRULES.rules || [];
+  ACTIVE_BRULES.rules.push({
+    id: `rule_${Date.now().toString(36)}`,
+    trigger_type: trig,
+    every_s,
+    start_s,
+    end_s,
+    keywords,
+    source_type,
+    display_mode,
+    overlay_pos,
+    overlay_scale,
+    duration_s: 0.0,
+  });
+  document.getElementById('br_new_kws').value = '';
+  renderBRulesList();
+}
+
+function removeBRule(idx) {
+  ACTIVE_BRULES_DIRTY = true;
+  ACTIVE_BRULES.rules.splice(idx, 1);
+  renderBRulesList();
+}
+
+function collectBRulesPayload() {
+  return {
+    enabled: Boolean(document.getElementById('br_enabled')?.checked ?? true),
+    overlay_preference: Number(document.getElementById('br_overlay_pref')?.value ?? 80) / 100,
+    keyword_broll_prob: Number(document.getElementById('br_kw_prob')?.value ?? 55) / 100,
+    meme_gif_prob: Number(document.getElementById('br_meme_prob')?.value ?? 30) / 100,
+    preloaded_prob: Number(document.getElementById('br_pre_prob')?.value ?? 15) / 100,
+    keyword_min_dur_s: Number(document.getElementById('br_kw_min')?.value ?? 0.7),
+    keyword_max_dur_s: Number(document.getElementById('br_kw_max')?.value ?? 1.0),
+    context_strictness: Number(document.getElementById('br_ctx_strict')?.value ?? 70) / 100,
+    default_interval_s: Number(document.getElementById('br_def_interval')?.value ?? 0),
+    rules: ACTIVE_BRULES.rules || [],
+  };
+}
+
+async function saveActiveBRules() {
+  const slug = document.getElementById('run_channel').value;
+  const payload = collectBRulesPayload();
+  if (!slug || !ACTIVE_RUN) {
+    ACTIVE_BRULES = { ...payload };
+    ACTIVE_BRULES_DIRTY = false;
+    syncBRulesBadge();
+    return toast('B-Rules staged for your next New Run');
+  }
+  try {
+    await api(`/api/runs/${encodeURIComponent(slug)}/${encodeURIComponent(ACTIVE_RUN)}/b-rules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    ACTIVE_BRULES_DIRTY = false;
+    toast('Saved B-Rules for this video');
     await refreshActiveRun(slug, ACTIVE_RUN);
   } catch (err) { toast(err.message); }
 }

@@ -944,6 +944,38 @@ class ServerEvalTests(unittest.TestCase):
 
         self.assertEqual(len(result["rows"]), 1)
 
+    def test_api_update_run_b_rules_persists_and_normalizes(self) -> None:
+        """POST /api/runs/{slug}/{run_id}/b-rules saves normalized rules and status returns them."""
+        slug = "test-channel"
+        run_id = "r-brules"
+        run_dir = self.channels_dir / slug / "runs" / run_id
+        run_dir.mkdir(parents=True)
+        (run_dir / "run.json").write_text(json.dumps({"run_id": run_id, "channel_slug": slug}))
+
+        payload = server.BRulesPayload(
+            enabled=True,
+            overlay_preference=0.85,
+            keyword_broll_prob=0.60,
+            meme_gif_prob=0.25,
+            preloaded_prob=0.15,
+            rules=[
+                {
+                    "trigger_type": "interval",
+                    "every_s": 4.5,
+                    "source_type": "keyword_broll",
+                    "display_mode": "overlay",
+                    "overlay_pos": "center_top",
+                }
+            ],
+        )
+        updated = server.api_update_run_b_rules(slug, run_id, payload)
+        self.assertEqual(updated["b_rules"]["overlay_preference"], 0.85)
+        self.assertEqual(updated["b_rules"]["rules"][0]["every_s"], 4.5)
+
+        status = server.api_run_status(slug, run_id)
+        self.assertEqual(status["b_rules"]["overlay_preference"], 0.85)
+        self.assertEqual(len(status["b_rules"]["rules"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

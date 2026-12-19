@@ -28,6 +28,7 @@ for p in (ROOT_DIR, TOOLS_DIR, EVAL_SCRIPT_DIR):
         sys.path.insert(0, str(p))
 
 import audio_tools  # noqa: E402
+import broll_engine  # noqa: E402
 import channel_manager as cm  # noqa: E402
 import eval_metrics  # noqa: E402
 import natural_tts  # noqa: E402
@@ -170,6 +171,19 @@ class EvalRowPayload(BaseModel):
     ctr_pct: float = 0.0
     avd_pct: float = 0.0
     notes: str = ""
+
+
+class BRulesPayload(BaseModel):
+    enabled: bool = True
+    overlay_preference: float = 0.80
+    keyword_broll_prob: float = 0.55
+    meme_gif_prob: float = 0.30
+    preloaded_prob: float = 0.15
+    keyword_min_dur_s: float = 0.7
+    keyword_max_dur_s: float = 1.0
+    context_strictness: float = 0.70
+    default_interval_s: float = 0.0
+    rules: list[dict[str, Any]] = []
 
 
 # --- Routes ---
@@ -361,10 +375,12 @@ async def api_create_run(
     title: str = Form(...),
     ratio: str | None = Form(None),
     mode: str | None = Form(None),
+    target_duration_s: str | None = Form(None),
     humor_style: str | None = Form(None),
     bgm_id: str | None = Form(None),
     bgm_path_local: str | None = Form(None),
     bgm_volume_db: float = Form(-26.0),
+    b_rules_json: str | None = Form(None),
     force: bool = Form(False),
     video_path_local: str | None = Form(None),
     audio_path_local: str | None = Form(None),
@@ -384,6 +400,22 @@ async def api_create_run(
     if bgm_local_clean and not Path(bgm_local_clean).expanduser().is_file():
         raise HTTPException(status_code=400, detail=f"Local BGM path not found: {bgm_path_local}")
 
+    parsed_b_rules: dict[str, Any] | None = None
+    if b_rules_json and b_rules_json.strip():
+        try:
+            raw_br = json.loads(b_rules_json)
+            if isinstance(raw_br, dict):
+                parsed_b_rules = broll_engine.normalize_b_rules(raw_br)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid b_rules_json: {exc}") from exc
+
+    parsed_target_duration: float | None = None
+    if target_duration_s and target_duration_s.strip():
+        try:
+            parsed_target_duration = float(target_duration_s.strip())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid target_duration_s: {target_duration_s}") from exc
+
     try:
         res = cm.create_run(
             channel_slug,
@@ -395,6 +427,8 @@ async def api_create_run(
             bgm_id=bgm_id or None,
             bgm_path=bgm_local_clean or None,
             bgm_volume_db=bgm_volume_db,
+            b_rules=parsed_b_rules,
+            target_duration_s=parsed_target_duration,
         )
     except RuntimeError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
@@ -437,6 +471,13 @@ async def api_create_run(
     return _update_run_json(rdir, patch)
 
 
+@app.post("/api/runs/{slug}/{run_id}/b-rules")
+def api_update_run_b_rules(slug: str, run_id: str, body: BRulesPayload) -> dict[str, Any]:
+    rdir = _run_dir(slug, run_id)
+    normalized = broll_engine.normalize_b_rules(body.model_dump())
+    return _update_run_json(rdir, {"b_rules": normalized})
+
+
 @app.post("/api/runs/{slug}/{run_id}/bgm")
 async def api_update_run_bgm(
     slug: str,
@@ -473,6 +514,13 @@ async def api_update_run_bgm(
         patch["bgm_id"] = effective_id
         patch["bgm_path"] = str(resolved) if resolved else ""
     return _update_run_json(rdir, patch)
+
+
+@app.post("/api/runs/{slug}/{run_id}/b-rules")
+def api_update_run_b_rules(slug: str, run_id: str, body: BRulesPayload) -> dict[str, Any]:
+    rdir = _run_dir(slug, run_id)
+    normalized = broll_engine.normalize_b_rules(body.model_dump())
+    return _update_run_json(rdir, {"b_rules": normalized})
 
 
 @app.get("/api/runs/{slug}/{run_id}/bgm-file")
@@ -569,6 +617,7 @@ def api_run_status(slug: str, run_id: str) -> dict[str, Any]:
             "bgm_volume_db": float(meta.get("bgm_volume_db", -26.0)),
             "bgm_url": bgm_url,
         },
+        "b_rules": broll_engine.normalize_b_rules(meta.get("b_rules")),
     }
 
 

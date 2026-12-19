@@ -1009,6 +1009,46 @@ class BrollEngineTests(unittest.TestCase):
         self.assertIsNone(hit)
         self.assertFalse(any("--download-sections" in c for c in cmds))
 
+    def test_normalize_b_rules_and_context_query_and_overlay_tier(self) -> None:
+        cfg = broll_engine.normalize_b_rules({
+            "overlay_preference": 1.5,
+            "keyword_min_dur_s": 0.7,
+            "keyword_max_dur_s": 1.0,
+            "rules": [
+                {"trigger_type": "interval", "every_s": 4.0, "keywords": "gpu, cluster", "display_mode": "overlay"},
+            ],
+        })
+        self.assertEqual(cfg["overlay_preference"], 1.0)
+        self.assertEqual(cfg["rules"][0]["keywords"], ["gpu", "cluster"])
+
+        anchored = broll_engine.build_context_query("laptop", {"title": "Python AI Agents", "topic": "coding"})
+        self.assertIn("laptop", anchored)
+        self.assertTrue("python" in anchored or "agents" in anchored)
+
+        local_gif = self.out_broll.parent / "memes" / "shocked_cat.gif"
+        local_gif.parent.mkdir(parents=True, exist_ok=True)
+        local_gif.write_bytes(b"GIF89a\x01\x00\x01\x00\x00\xff\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")
+        beats = [{
+            "beat_id": 1,
+            "start_s": 0.0,
+            "end_s": 2.0,
+            "spoken_line": "my code shocked me",
+            "visual_mode": "card",
+            "display_mode": "overlay",
+            "broll_tier": "meme_gif",
+            "overlay_query": "shocked cat",
+        }]
+        with patch.object(broll_engine, "LOCAL_MEME_DIRS", (local_gif.parent,)):
+            res = broll_engine.resolve_broll_beats_parallel(
+                beats=beats,
+                broll_dir=self.out_broll,
+                allow_web=False,
+                video_context={"title": "Python coding"},
+                b_rules=cfg,
+            )
+        self.assertEqual(res[0].get("overlay_asset_path"), str(local_gif))
+        self.assertEqual(res[0].get("overlay_asset_source"), "local_meme_gif")
+
 
 if __name__ == "__main__":
     unittest.main()
